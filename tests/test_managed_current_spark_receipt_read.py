@@ -556,7 +556,9 @@ class ManagedCurrentSparkReceiptReadTests(unittest.TestCase):
                 manifest_bytes=_canonical(self.manifest).encode(),
                 expected_receipt=self.receipt,
                 source_oracle=_authored_adapter_oracle(self, {}))
-            fixed_now = reader.started + 1
+            # Use exactly representable clock values for the deadline arithmetic.
+            reader.started = 100.0
+            fixed_now = 101.0
             if task_budget is not None:
                 reader._serverless_task_deadline = fixed_now + task_budget
             with patch("ashlar_host.managed_current_spark_receipt_read.time.monotonic",

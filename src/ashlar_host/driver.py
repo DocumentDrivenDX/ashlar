@@ -464,12 +464,12 @@ class NativeDriver:
         self.lookup_hash_profile = lookup_hash_profile
         installed_profile=getattr(transport,'installation_profile',None)
         if lookup_hash_profile=='spark-xxhash64-typed-key/0.1':
-            from .truss_current_catalog import CURRENT_TRUSS_048_VERSION, CURRENT_TRUSS_049_VERSION, CURRENT_TRUSS_050_VERSION, CURRENT_TRUSS_051_VERSION, CURRENT_TRUSS_052_CANDIDATE_VERSION, CURRENT_TRUSS_053_FRESH_VERSION, CURRENT_TRUSS_054_FRESH_VERSION, CURRENT_TRUSS_055_FRESH_VERSION
+            from .truss_current_catalog import CURRENT_TRUSS_048_VERSION, CURRENT_TRUSS_049_VERSION, CURRENT_TRUSS_050_VERSION, CURRENT_TRUSS_051_VERSION, CURRENT_TRUSS_052_CANDIDATE_VERSION, CURRENT_TRUSS_053_FRESH_VERSION, CURRENT_TRUSS_054_FRESH_VERSION, CURRENT_TRUSS_055_FRESH_VERSION, CURRENT_TRUSS_058_FRESH_VERSION
             if (type(installed_profile)is not dict
                     or installed_profile.get('physical_profile')!='ashlar-delta/0.4-xxhash64'
                     or installed_profile.get('lookup_hash_profile')!=lookup_hash_profile
                     or getattr(source_admission,'current_truss_version',None) not in (
-                        CURRENT_TRUSS_048_VERSION, CURRENT_TRUSS_049_VERSION, CURRENT_TRUSS_050_VERSION, CURRENT_TRUSS_051_VERSION, CURRENT_TRUSS_052_CANDIDATE_VERSION, CURRENT_TRUSS_053_FRESH_VERSION, CURRENT_TRUSS_054_FRESH_VERSION, CURRENT_TRUSS_055_FRESH_VERSION)
+                        CURRENT_TRUSS_048_VERSION, CURRENT_TRUSS_049_VERSION, CURRENT_TRUSS_050_VERSION, CURRENT_TRUSS_051_VERSION, CURRENT_TRUSS_052_CANDIDATE_VERSION, CURRENT_TRUSS_053_FRESH_VERSION, CURRENT_TRUSS_054_FRESH_VERSION, CURRENT_TRUSS_055_FRESH_VERSION, CURRENT_TRUSS_058_FRESH_VERSION)
                     or set(columns)!={'object_current','edge_current','tombstone','whole_source_history'}
                     or any(dict(columns[role]).get('lookup_hash')!='BIGINT'
                            for role in ('object_current','edge_current'))):

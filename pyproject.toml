@@ -14,6 +14,7 @@ dependencies = []
 
 [project.optional-dependencies]
 truss-local = ["umf-truss[native] @ https://github.com/DocumentDrivenDX/truss/releases/download/v0.0.55/umf_truss-0.0.55-py3-none-any.whl#sha256=156df20641d8c4fee6d836c6b29266a0a7eb3b1299c407e430ce0d2c07a79805"]
+truss-local-058 = ["umf-truss[native] @ https://github.com/DocumentDrivenDX/truss/releases/download/v0.0.58/umf_truss-0.0.58-py3-none-any.whl#sha256=4ccdabc4aec8670794036d095c6e0e55d687a745d22d48e0d3362a4df2bda778"]
 local-delta = [
     "pyspark==4.2.0",
     "delta-spark==4.4.1",
@@ -32,9 +33,19 @@ typed-sdk = [
     "mini-racer==0.12.2; python_version < '3.10'",
     "mini-racer==0.14.1; python_version >= '3.10'",
 ]
+typed-sdk-059 = [
+    "umf-core @ https://github.com/DocumentDrivenDX/umf/releases/download/umf-rust-v0.1.0/umf_core-0.10.6-cp311-abi3-macosx_11_0_arm64.whl#sha256=e6219539dabcdfe9657bc09485ad991b3380ae306c658d0a51a35caac0196e36 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "umf-core @ https://github.com/DocumentDrivenDX/umf/releases/download/umf-rust-v0.1.0/umf_core-0.10.6-cp311-abi3-linux_x86_64.whl#sha256=9a4fc6e739fb9c0c80e22916490484fb41b6f00985afc53fb81dcca2d72029b9 ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "umf_access @ https://github.com/DocumentDrivenDX/umf/releases/download/umf-v0.5.8/umf_access-0.1.0.dev8-py3-none-any.whl#sha256=1a21c1ddd59f6b23e9f0b33228280564af0e96bb4d13699b89616d5143e4fd23",
+    "umf-weft @ https://github.com/DocumentDrivenDX/weft/releases/download/v0.4.59/umf_weft-0.4.59-cp39-abi3-macosx_11_0_arm64.whl#sha256=7db99c1450e43fcab220e4c58f783eb1456b3f38c0cc042aaa98fc8017f12717 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "umf-weft @ https://github.com/DocumentDrivenDX/weft/releases/download/v0.4.59/umf_weft-0.4.59-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl#sha256=c0b5acdbcc57e8c007e73382cf8a391ae89fa6a46ac9278785759d538de21a04 ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "umf-weft @ https://github.com/DocumentDrivenDX/weft/releases/download/v0.4.59/umf_weft-0.4.59-cp39-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl#sha256=94e2d38db6e7157a90e9dc53866bc029da2a272e4c456975e448ba551cbf4ce9 ; sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "mini-racer==0.12.2; python_version < '3.10'",
+    "mini-racer==0.14.1; python_version >= '3.10'",
+]
 duckdb = ["duckdb==2.0.0"]
 puppy = ["duckdb==2.0.0", "neo4j==6.4.1"]
-puppy-gremlin = ["duckdb==2.0.0", "neo4j==6.4.1", "gremlinpython==3.8.2"]
+puppy-gremlin = ["duckdb==2.0.0", "neo4j==6.4.1", "gremlinpython==3.8.2; python_version >= '3.10' and python_version < '3.14'"]
 diagnostics = [
     "opentelemetry-api==1.45.2; python_version == '3.11'",
     "opentelemetry-sdk==1.45.2; python_version == '3.11'",
@@ -58,7 +69,7 @@ dev = [
     "pytest-xdist>=3",
     "duckdb>=2,<3",
     "neo4j>=6.4,<7",
-    "gremlinpython>=3.8,<4",
+    "gremlinpython==3.8.2; python_version >= '3.10' and python_version < '3.14'",
     "aiohttp>=3.9",
     "jsonschema>=4.26",
     "pydantic>=2",

@@ -49,7 +49,7 @@ def _validate_current_052_source(source):
 
 
 def _validate_current_053_source(source):
-    """Preserve exact .53/.54/.55 fresh-baseline identity and native pins."""
+    """Preserve exact .53/.54/.55/.58 fresh-baseline identity and native pins."""
     from .private_graph_custody import require_custody_digest
     from .truss_current_catalog import (
         CURRENT_TRUSS_053_FRESH_WHEEL_SHA256,
@@ -57,21 +57,25 @@ def _validate_current_053_source(source):
         CURRENT_TRUSS_054_FRESH_WHEEL_SHA256,
         CURRENT_TRUSS_054_FRESH_RUNTIME_MANIFEST_SHA256,
         CURRENT_TRUSS_055_FRESH_WHEEL_SHA256,
-        CURRENT_TRUSS_055_FRESH_RUNTIME_MANIFEST_SHA256)
+        CURRENT_TRUSS_055_FRESH_RUNTIME_MANIFEST_SHA256,
+        CURRENT_TRUSS_058_FRESH_WHEEL_SHA256,
+        CURRENT_TRUSS_058_FRESH_RUNTIME_MANIFEST_SHA256)
     selected_runtime = (source.get('runtime_wheel_sha256'), source.get('runtime_manifest_sha256')) if type(source) is dict else None
     allowed_runtimes = ((CURRENT_TRUSS_053_FRESH_WHEEL_SHA256,
                          CURRENT_TRUSS_053_FRESH_RUNTIME_MANIFEST_SHA256),
                         (CURRENT_TRUSS_054_FRESH_WHEEL_SHA256,
                          CURRENT_TRUSS_054_FRESH_RUNTIME_MANIFEST_SHA256),
                         (CURRENT_TRUSS_055_FRESH_WHEEL_SHA256,
-                         CURRENT_TRUSS_055_FRESH_RUNTIME_MANIFEST_SHA256))
+                         CURRENT_TRUSS_055_FRESH_RUNTIME_MANIFEST_SHA256),
+                        (CURRENT_TRUSS_058_FRESH_WHEEL_SHA256,
+                         CURRENT_TRUSS_058_FRESH_RUNTIME_MANIFEST_SHA256))
     if (type(source) is not dict or set(source) != _CURRENT_053_FIELDS
             or source.get('profile') != CURRENT_053_FRESH_PROFILE
             or source.get('source_profile') != 'truss-native-feed/0.1'
             or any(type(source.get(name)) is not str or not source[name]
                    for name in ('feed', 'epoch', 'qualification'))
             or selected_runtime not in allowed_runtimes):
-        raise ValueError('Exact current Truss .53/.54/.55 fresh-baseline source metadata and pins required')
+        raise ValueError('Exact current Truss .53/.54/.55/.58 fresh-baseline source metadata and pins required')
     require_custody_digest(source['source_transaction_sha256'])
     for name in ('accepted_reports', 'catalog_views'):
         values = source[name]
