@@ -19,6 +19,7 @@ CURRENT_TRUSS_052_CANDIDATE_VERSION = '0.0.52'
 CURRENT_TRUSS_053_FRESH_VERSION = '0.0.53'
 CURRENT_TRUSS_054_FRESH_VERSION = '0.0.54'
 CURRENT_TRUSS_055_FRESH_VERSION = '0.0.55'
+CURRENT_TRUSS_058_FRESH_VERSION = '0.0.58'
 CURRENT_TRUSS_045_WHEEL_SHA256 = '1a1328a50415ae5e37d0d9b398d85b9c0700c0c8869208399773996feefb966c'
 CURRENT_TRUSS_045_RUNTIME_MANIFEST_SHA256 = '71c4c3d4c05a2229c4cdec1643cabe0da7055965f0b0d23195e83ad780042a2e'
 CURRENT_TRUSS_048_WHEEL_SHA256 = '1aedf614ff3d3ff7a61bd4d91887ede650a7135d1239e8564c1c297c0ddc37c3'
@@ -41,10 +42,13 @@ CURRENT_TRUSS_055_FRESH_WHEEL_SHA256 = '156df20641d8c4fee6d836c6b29266a0a7eb3b12
 # .55 only extends the bounded public installation operation; its native
 # runtime and installed catalog manifest remain byte-identical to .53/.54.
 CURRENT_TRUSS_055_FRESH_RUNTIME_MANIFEST_SHA256 = CURRENT_TRUSS_053_FRESH_RUNTIME_MANIFEST_SHA256
+CURRENT_TRUSS_058_FRESH_WHEEL_SHA256 = '4ccdabc4aec8670794036d095c6e0e55d687a745d22d48e0d3362a4df2bda778'
+CURRENT_TRUSS_058_FRESH_RUNTIME_MANIFEST_SHA256 = 'a6fd2a6359cadb03c6e11aaa0aad83aac832b7e17c066f134886d3cd5ea248b5'
 CURRENT_052_CUSTODY_PROFILE = 'ashlar-truss-052-local-candidate-source-custody/0.1'
 CURRENT_053_FRESH_CUSTODY_PROFILE = 'ashlar-truss-053-fresh-baseline-source-custody/0.1'
 CURRENT_054_FRESH_CUSTODY_PROFILE = 'ashlar-truss-054-fresh-baseline-source-custody/0.1'
 CURRENT_055_FRESH_CUSTODY_PROFILE = 'ashlar-truss-055-fresh-baseline-source-custody/0.1'
+CURRENT_058_FRESH_CUSTODY_PROFILE = 'ashlar-truss-058-fresh-baseline-source-custody/0.1'
 CURRENT_REPORT_VERSION = 'truss-catalog-registration-report/0.6'
 CURRENT_VIEW_VERSION = 'truss-catalog-view/0.2.0'
 CURRENT_VIEW_PROFILE = ('truss-complete-catalog-view', '0.4')
@@ -94,6 +98,9 @@ def require_current_truss_runtime(version, *, runtime_manifest=None, direct_url=
         CURRENT_TRUSS_055_FRESH_VERSION: (CURRENT_TRUSS_055_FRESH_WHEEL_SHA256,
                                     CURRENT_TRUSS_055_FRESH_RUNTIME_MANIFEST_SHA256,
                                     CURRENT_053_FRESH_EVIDENCE_PROFILE),
+        CURRENT_TRUSS_058_FRESH_VERSION: (CURRENT_TRUSS_058_FRESH_WHEEL_SHA256,
+                                    CURRENT_TRUSS_058_FRESH_RUNTIME_MANIFEST_SHA256,
+                                    CURRENT_053_FRESH_EVIDENCE_PROFILE),
     }
     if version not in pins:
         raise ValueError('Supported current Truss runtime profile required')
@@ -128,7 +135,7 @@ def installed_truss_distribution():
                                                         CURRENT_TRUSS_052_CANDIDATE_VERSION,
                                                         CURRENT_TRUSS_053_FRESH_VERSION,
                                                         CURRENT_TRUSS_054_FRESH_VERSION,
-                                                        CURRENT_TRUSS_055_FRESH_VERSION) else 'truss-toolkit'
+                                                        CURRENT_TRUSS_055_FRESH_VERSION, CURRENT_TRUSS_058_FRESH_VERSION) else 'truss-toolkit'
     if name != expected:
         raise ValueError(f'Truss {distribution.version} distribution identity differs')
     return distribution
@@ -152,7 +159,7 @@ def installed_current_truss_profile():
                        CURRENT_TRUSS_049_VERSION, CURRENT_TRUSS_050_VERSION,
                        CURRENT_TRUSS_051_VERSION, CURRENT_TRUSS_052_CANDIDATE_VERSION,
                        CURRENT_TRUSS_053_FRESH_VERSION, CURRENT_TRUSS_054_FRESH_VERSION,
-                       CURRENT_TRUSS_055_FRESH_VERSION):
+                       CURRENT_TRUSS_055_FRESH_VERSION, CURRENT_TRUSS_058_FRESH_VERSION):
         raise ValueError('Supported current Truss runtime profile required')
     try:
         manifest = importlib.resources.files('truss').joinpath(
@@ -211,6 +218,10 @@ def installed_fresh_truss_runtime_pins():
             CURRENT_TRUSS_055_FRESH_WHEEL_SHA256,
             CURRENT_TRUSS_055_FRESH_RUNTIME_MANIFEST_SHA256,
             CURRENT_055_FRESH_CUSTODY_PROFILE),
+        CURRENT_TRUSS_058_FRESH_VERSION: (
+            CURRENT_TRUSS_058_FRESH_WHEEL_SHA256,
+            CURRENT_TRUSS_058_FRESH_RUNTIME_MANIFEST_SHA256,
+            CURRENT_058_FRESH_CUSTODY_PROFILE),
     }
     selected = supported.get(version)
     if selected is None or installed_current_truss_profile() != CURRENT_053_FRESH_EVIDENCE_PROFILE:
@@ -249,7 +260,7 @@ class CurrentCatalogEvidence:
                                       CURRENT_TRUSS_052_CANDIDATE_VERSION,
                                       CURRENT_TRUSS_053_FRESH_VERSION,
                                       CURRENT_TRUSS_054_FRESH_VERSION,
-                                      CURRENT_TRUSS_055_FRESH_VERSION):
+                                      CURRENT_TRUSS_055_FRESH_VERSION, CURRENT_TRUSS_058_FRESH_VERSION):
             raise ValueError('Supported versioned current Truss catalog evidence required')
         pins = {CURRENT_TRUSS_045_VERSION: (CURRENT_TRUSS_045_WHEEL_SHA256,
                                             CURRENT_TRUSS_045_RUNTIME_MANIFEST_SHA256),
@@ -268,7 +279,9 @@ class CurrentCatalogEvidence:
                 CURRENT_TRUSS_054_FRESH_VERSION: (CURRENT_TRUSS_054_FRESH_WHEEL_SHA256,
                                             CURRENT_TRUSS_054_FRESH_RUNTIME_MANIFEST_SHA256),
                 CURRENT_TRUSS_055_FRESH_VERSION: (CURRENT_TRUSS_055_FRESH_WHEEL_SHA256,
-                                            CURRENT_TRUSS_055_FRESH_RUNTIME_MANIFEST_SHA256)}
+                                            CURRENT_TRUSS_055_FRESH_RUNTIME_MANIFEST_SHA256),
+                CURRENT_TRUSS_058_FRESH_VERSION: (CURRENT_TRUSS_058_FRESH_WHEEL_SHA256,
+                                            CURRENT_TRUSS_058_FRESH_RUNTIME_MANIFEST_SHA256)}
         if self.truss_version in pins and (self.runtime_wheel_sha256,
                 self.runtime_manifest_sha256) != pins[self.truss_version]:
             raise ValueError(f'Truss {self.truss_version} runtime-attested catalog evidence required')
@@ -284,7 +297,8 @@ class CurrentCatalogEvidence:
                 CURRENT_TRUSS_052_CANDIDATE_VERSION: CURRENT_052_CANDIDATE_EVIDENCE_PROFILE,
                 CURRENT_TRUSS_053_FRESH_VERSION: CURRENT_053_FRESH_EVIDENCE_PROFILE,
                 CURRENT_TRUSS_054_FRESH_VERSION: CURRENT_053_FRESH_EVIDENCE_PROFILE,
-                CURRENT_TRUSS_055_FRESH_VERSION: CURRENT_053_FRESH_EVIDENCE_PROFILE}[self.truss_version]
+                CURRENT_TRUSS_055_FRESH_VERSION: CURRENT_053_FRESH_EVIDENCE_PROFILE,
+                CURRENT_TRUSS_058_FRESH_VERSION: CURRENT_053_FRESH_EVIDENCE_PROFILE}[self.truss_version]
 
 
 def require_installed_current_catalog_evidence(evidence):
@@ -297,7 +311,7 @@ def require_installed_current_catalog_evidence(evidence):
                                   CURRENT_TRUSS_052_CANDIDATE_VERSION,
                                   CURRENT_TRUSS_053_FRESH_VERSION,
                                   CURRENT_TRUSS_054_FRESH_VERSION,
-                                  CURRENT_TRUSS_055_FRESH_VERSION):
+                                  CURRENT_TRUSS_055_FRESH_VERSION, CURRENT_TRUSS_058_FRESH_VERSION):
         if (installed_truss_version() != evidence.truss_version
                 or installed_current_truss_profile() != evidence.profile):
             raise ValueError(f'Installed Truss {evidence.truss_version} runtime profile required for graph admission')

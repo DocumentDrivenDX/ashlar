@@ -6,17 +6,17 @@ from dataclasses import asdict
 from pathlib import Path
 from .lifecycle import finish
 
-_TRUSS_055_FRESH_VERSION='0.0.55'
+_BOUNDED_INSTALL_VERSIONS = ('0.0.55', '0.0.58')
 _INSTALL_OPERATION_TIMEOUT_MS=180000
 _INSTALL_STATEMENT_TIMEOUT_MS=60000
 
 
 def _install_statement_timeout_ms(truss_version):
-    return _INSTALL_STATEMENT_TIMEOUT_MS if truss_version==_TRUSS_055_FRESH_VERSION else 15000
+    return _INSTALL_STATEMENT_TIMEOUT_MS if truss_version in _BOUNDED_INSTALL_VERSIONS else 15000
 
 
 def _install_catalog_in_transaction(assembly,tx,truss_version):
-    if truss_version==_TRUSS_055_FRESH_VERSION:
+    if truss_version in _BOUNDED_INSTALL_VERSIONS:
         return assembly.install_in_transaction(tx,operation_timeout_ms=_INSTALL_OPERATION_TIMEOUT_MS)
     return assembly.install_in_transaction(tx)
 
@@ -74,10 +74,10 @@ def run_setup_truss_local_command(configuration,output):
         adopt_psycopg_host,CatalogRegistration,CatalogUnchanged,ModuleAccessGrant)
     from .truss_current_catalog import installed_truss_version, installed_fresh_truss_runtime_pins
     truss_version=installed_truss_version()
-    if truss_version==_TRUSS_055_FRESH_VERSION:
+    if truss_version in _BOUNDED_INSTALL_VERSIONS:
         pins=installed_fresh_truss_runtime_pins()
         if pins['version']!=truss_version:
-            raise ValueError('Exact installed Truss 0.0.55 fresh runtime pins required')
+            raise ValueError('Exact installed Truss fresh runtime pins required')
     consumer='ashlar_note_consumer';reader='ashlar_note_reader';writer='ashlar_note_writer'
     def value(result):
         if not isinstance(result,Ok):raise RuntimeError('Public Truss setup operation refused')
@@ -102,7 +102,7 @@ def run_setup_truss_local_command(configuration,output):
         admin=psycopg.connect(**parameters,autocommit=True,connect_timeout=5,options='-c statement_timeout=15000')
         admin.execute(sql.SQL('CREATE ROLE {} LOGIN').format(sql.Identifier(consumer)))
         for role in (reader,writer):admin.execute(sql.SQL('CREATE ROLE {} NOLOGIN').format(sql.Identifier(role)))
-        install_profile=truss_version==_TRUSS_055_FRESH_VERSION
+        install_profile=truss_version in _BOUNDED_INSTALL_VERSIONS
         with interval(admin,statement_timeout_ms=_install_statement_timeout_ms(truss_version),
                       install_profile=install_profile)as (assembly,tx):
             installed=value(_install_catalog_in_transaction(assembly,tx,truss_version))

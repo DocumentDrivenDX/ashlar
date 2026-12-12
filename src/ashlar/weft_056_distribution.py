@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Separately pinned public Weft 0.4.56 distribution and API boundary.
+"""Separately pinned public Weft 0.4.56 and 0.4.59 distributions.
 
 The runtime index is created from one platform's official wheel and records
 every installed file. Historical 0.4.53 packet paths remain independent.
@@ -24,12 +24,13 @@ SCHEMA_SHA256 = {
     'logical-plan-v0.4.1.schema.json': '7e48576b69a688c41894ce033af7bcb9a0792e1346010b4f5b19887ad536112f',
 }
 MAX_INDEX=1_048_576; MAX_FILE=32*1024*1024; MAX_REQUEST=1_048_576; MAX_RESPONSE=1_048_576
+MAX_NATIVE_MODULE = 64 * 1024 * 1024
 
 class Weft056Refused(ValueError):
-    """Payload-free refusal of the pinned public Weft 0.4.56 runtime."""
+    """Payload-free refusal of a pinned public Weft runtime."""
 
 def _require(value):
-    if not value: raise Weft056Refused('Pinned Weft 0.4.56 runtime refused')
+    if not value: raise Weft056Refused('Pinned Weft runtime refused')
 
 def _read(path: Path, limit: int) -> bytes:
     _require(type(path) is type(Path()) and path.is_absolute() and not any(p.is_symlink() for p in (path,*path.parents)))
@@ -50,7 +51,7 @@ def _json(raw):
             _require(key not in out); out[key]=value
         return out
     try: return json.loads(raw.decode('utf-8'),object_pairs_hook=pairs)
-    except Exception: raise Weft056Refused('Pinned Weft 0.4.56 runtime refused') from None
+    except Exception: raise Weft056Refused('Pinned Weft runtime refused') from None
 
 @dataclass(frozen=True)
 class Weft056Paths:
@@ -61,12 +62,18 @@ class Weft056Paths:
 
 class Weft056Distribution:
     """Recheck the platform's exact release wheel installation around APIs."""
+    version = VERSION
+    source_commit = SOURCE_COMMIT
+    profile = PROFILE
+    wheel_sha256 = WHEEL_SHA256
+    paths_type = Weft056Paths
+
     def __init__(self,paths: Weft056Paths):
-        _require(type(paths)is Weft056Paths); paths.__post_init__(); self.paths=paths
+        _require(type(paths)is self.paths_type); paths.__post_init__(); self.paths=paths
         self.index_bytes=_read(paths.index,MAX_INDEX); _require(hashlib.sha256(self.index_bytes).hexdigest()==paths.index_sha256)
         self.index=_json(self.index_bytes)
         _require(set(self.index)=={'profile','sourceCommit','version','wheel','root','module','files','schemas'}
-            and self.index['profile']==PROFILE and self.index['sourceCommit']==SOURCE_COMMIT and self.index['version']==VERSION)
+            and self.index['profile']==self.profile and self.index['sourceCommit']==self.source_commit and self.index['version']==self.version)
         # Python package bytecode can execute independently of the source file
         # we inventory. Refuse any preexisting cache before import, then prevent
         # this verifier from creating an unindexed cache during import.
@@ -81,17 +88,17 @@ class Weft056Distribution:
         _require(str(Path(self.module.__file__).resolve())==self.index['module']); self._verify()
     def _refuse_bytecode_caches(self):
         root=Path(self.index['root'])
-        for package in (root/'weft',root/'umf_weft-0.4.56.dist-info'):
+        for package in (root/'weft',root/f'umf_weft-{self.version}.dist-info'):
             for parent,dirs,names in os.walk(package,followlinks=False):
                 folder=Path(parent)
                 _require(not any(name=='__pycache__' for name in dirs))
                 _require(not any(name.endswith(('.pyc','.pyo')) for name in names))
     def _verify(self):
         _require(hashlib.sha256(_read(self.paths.index,MAX_INDEX)).hexdigest()==self.paths.index_sha256)
-        wheel=self.index['wheel']; key=(platform.system(),platform.machine()); expected=WHEEL_SHA256.get(key)
+        wheel=self.index['wheel']; key=(platform.system(),platform.machine()); expected=self.wheel_sha256.get(key)
         _require(expected is not None and set(wheel)=={'path','readPath','sha256'} and wheel['sha256']==expected)
         _require(hashlib.sha256(_read(Path(wheel['readPath']),MAX_FILE)).hexdigest()==expected)
-        dist=importlib.metadata.distribution('umf-weft'); _require(dist.version==VERSION)
+        dist=importlib.metadata.distribution('umf-weft'); _require(dist.version==self.version)
         direct=dist.read_text('direct_url.json'); _require(type(direct)is str)
         direct_value=_json(direct.encode()); recorded_hash=direct_value.get('archive_info',{}).get('hashes',{}).get('sha256')
         _require(direct_value.get('url')=='file://'+wheel['path'] and (recorded_hash is None or recorded_hash==expected))
@@ -99,11 +106,13 @@ class Weft056Distribution:
         files=self.index['files']; _require(type(files)is list and 1<=len(files)<=128); expected_paths=set()
         for item in files:
             _require(type(item)is dict and set(item)=={'path','bytes','sha256'} and type(item['path'])is str and not item['path'].startswith('/')
-                and all(p not in ('','.','..') for p in item['path'].split('/')) and type(item['bytes'])is int and 0<=item['bytes']<=MAX_FILE)
+                and all(p not in ('','.','..') for p in item['path'].split('/')) and type(item['bytes'])is int)
+            limit = MAX_NATIVE_MODULE if item['path'] == 'weft/weft.abi3.so' else MAX_FILE
+            _require(0 <= item['bytes'] <= limit)
             rel=item['path']; _require(rel not in expected_paths); expected_paths.add(rel)
-            raw=_read(root/rel,MAX_FILE); _require(len(raw)==item['bytes'] and hashlib.sha256(raw).hexdigest()==item['sha256'])
+            raw=_read(root/rel,limit); _require(len(raw)==item['bytes'] and hashlib.sha256(raw).hexdigest()==item['sha256'])
         actual=set()
-        for base in (root/'weft',root/'umf_weft-0.4.56.dist-info'):
+        for base in (root/'weft',root/f'umf_weft-{self.version}.dist-info'):
             _require(base.is_dir() and not base.is_symlink())
             for parent,dirs,names in os.walk(base,followlinks=False):
                 folder=Path(parent); _require(not any((folder/name).is_symlink() for name in dirs+names))
@@ -111,7 +120,7 @@ class Weft056Distribution:
         _require(actual==expected_paths)
         module_path=Path(self.index['module']); _require(module_path.is_absolute() and module_path.resolve()==module_path and str(module_path).startswith(str(root)+os.sep))
         if self.module is not None:
-            _require(str(Path(self.module.__file__).resolve())==self.index['module'] and self.module.__version__==VERSION)
+            _require(str(Path(self.module.__file__).resolve())==self.index['module'] and self.module.__version__==self.version)
             _require(all(callable(getattr(self.module,n,None)) for n in ('compile_json','compile_paths_keys_json','compile_engine_page_json','check_engine_page_json','check_engine_read_json')))
         schemas=self.index['schemas']; _require(type(schemas)is dict and set(schemas)==set(SCHEMA_SHA256))
         for name,digest in SCHEMA_SHA256.items():
@@ -131,3 +140,21 @@ class Weft056Distribution:
     def schema_bundle(self):
         self._verify(); result={name:_read(Path(record['path']),MAX_FILE) for name,record in self.index['schemas'].items()}
         _require(all(hashlib.sha256(result[name]).hexdigest()==SCHEMA_SHA256[name] for name in SCHEMA_SHA256)); self._verify(); return result
+
+
+@dataclass(frozen=True)
+class Weft059Paths(Weft056Paths):
+    """Select the separate 0.4.59 installation index."""
+
+
+class Weft059Distribution(Weft056Distribution):
+    """Verify the 0.4.59 wheel against its own index and shared 0.4.1 schemas."""
+    version = '0.4.59'
+    source_commit = '5915ba4fb7ae1b465604c4db1596f36240fa9423'
+    profile = 'ashlar-weft-059-runtime-index/0.1'
+    wheel_sha256 = {
+        ('Darwin', 'arm64'): '7db99c1450e43fcab220e4c58f783eb1456b3f38c0cc042aaa98fc8017f12717',
+        ('Linux', 'x86_64'): 'c0b5acdbcc57e8c007e73382cf8a391ae89fa6a46ac9278785759d538de21a04',
+        ('Linux', 'aarch64'): '94e2d38db6e7157a90e9dc53866bc029da2a272e4c456975e448ba551cbf4ce9',
+    }
+    paths_type = Weft059Paths
