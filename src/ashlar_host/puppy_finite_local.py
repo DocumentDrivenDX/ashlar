@@ -129,7 +129,7 @@ class PuppyLocalRuntime:
                 self._record('before-model',raw);return
             except urllib.error.HTTPError:
                 raise
-            except (urllib.error.URLError,http.client.RemoteDisconnected,TimeoutError):
+            except (urllib.error.URLError,http.client.RemoteDisconnected,TimeoutError,ConnectionResetError,BrokenPipeError):
                 if time.monotonic()>=self.deadline:raise TimeoutError('Owned engine readiness deadline elapsed')
                 self._container() # An exited/foreign engine fails immediately.
                 time.sleep(min(.2,max(0,self.deadline-time.monotonic())))
