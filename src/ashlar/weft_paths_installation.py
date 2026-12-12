@@ -53,37 +53,17 @@ def _resource_paths():
 
 
 def _verify(config, ready_raw, *, ready_present):
-    index_raw, entry = verify_trusted_index(config)
-    ready = decode_document(ready_raw)
-    if type(ready) is not dict or set(ready) != {'format','indexRevision','indexSha256','realizationId','target','observedOS','executable','provenance','resources'}: _refuse()
-    if ready['format'] != 'ashlar-weft-paths-ready/0.1' or ready['indexRevision'] != config.index_revision or ready['indexSha256'] != config.index_sha256 or ready['realizationId'] != config.realization_id or ready['target'] != config.observed_target or ready['observedOS'] != config.observed_os: _refuse()
-    expected_exe = {**entry['executable'], 'path':'weft-paths'}
-    if ready['executable'] != expected_exe: _refuse()
-    binary = read_snapshot(config.output/'weft-paths')
-    if len(binary) != expected_exe['bytes'] or _sha(binary) != expected_exe['sha256'] or (config.output/'weft-paths').stat().st_mode & 0o777 != 0o555: _refuse()
-    provenance_raw = read_snapshot(config.output/'provenance.json', JSON_LIMIT)
-    if ready['provenance'] != {'path':'provenance.json','sha256':_sha(provenance_raw),'bytes':len(provenance_raw)}: _refuse()
-    provenance = decode_document(provenance_raw)
-    if type(provenance) is not dict or set(provenance) != {'format','indexRevision','indexSha256','realizationId','manifestHex','custodyHex','resources','qualification'}: _refuse()
-    if provenance['format'] != 'ashlar-weft-paths-provenance/0.1' or provenance['indexRevision'] != config.index_revision or provenance['indexSha256'] != config.index_sha256 or provenance['realizationId'] != config.realization_id: _refuse()
-    manifest_raw = bytes.fromhex(provenance['manifestHex']); custody_raw = bytes.fromhex(provenance['custodyHex'])
-    for raw, desc in ((manifest_raw,entry['manifest']),(custody_raw,entry['assemblyCustody'])):
-        if len(raw) != desc['bytes'] or _sha(raw) != desc['sha256']: _refuse()
-    manifest = decode_document(manifest_raw); validate_manifest(manifest)
-    if manifest['realizationId'] != config.realization_id or manifest['build']['platform']['observedOS'] != config.observed_os or manifest['executable'] != entry['executable']: _refuse()
-    custody = decode_document(custody_raw)
-    artifacts = {d['path']:d for d in custody['artifacts']}
-    expected_resources = []
-    for name in _resource_paths():
-        original = manifest['backendManifests'][0]['path'] if name == 'backend-manifest.json' else SCHEMA_BASE + name[len('schemas/'):]
-        expected_resources.append({**artifacts[original], 'path':name})
-    if ready['resources'] != expected_resources or provenance['resources'] != expected_resources: _refuse()
-    for desc in expected_resources:
-        raw = read_snapshot(config.output/desc['path'], JSON_LIMIT)
-        if len(raw) != desc['bytes'] or _sha(raw) != desc['sha256']: _refuse()
-    verify_exact_tree(config.output, ('weft-paths','provenance.json') + _resource_paths() + (('ready.json',) if ready_present else ()))
-    if read_snapshot(config.index_path, JSON_LIMIT) != index_raw: _refuse()
-    return PathsInstallation(config, ready_raw)
+    return mechanics.verify_installed_profile(
+        config, ready_raw, ready_present=ready_present,
+        layout=mechanics.installation_layout('paths'),
+        installation_type=PathsInstallation, ready_format='ashlar-weft-paths-ready/0.1',
+        provenance_format='ashlar-weft-paths-provenance/0.1', executable='weft-paths',
+        provenance_mode=False, resource_mode=False,
+        read=read_snapshot, decode=decode_document,
+        verify_index=verify_trusted_index, verify_tree=verify_exact_tree,
+        validate_manifest=validate_manifest, json_limit=JSON_LIMIT,
+        schema_base=SCHEMA_BASE, resource_paths=_resource_paths,
+        refuse=_refuse)
 
 
 def open_installation(config: PathsInstallationConfig) -> PathsInstallation:

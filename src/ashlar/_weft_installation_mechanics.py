@@ -65,6 +65,52 @@ def installation_layout(profile: str) -> InstallationLayout:
         raise ValueError('ASHLAR-INSTALLATION-LAYOUT-REFUSED')
     return _LAYOUTS[profile]
 
+def verify_installed_profile(config, ready_raw, *, ready_present, layout,
+                            installation_type, ready_format, provenance_format,
+                            executable, provenance_mode, resource_mode,
+                            read, decode, verify_index, verify_tree, validate_manifest,
+                            json_limit, schema_base, resource_paths, refuse):
+    """Verify a closed installed compiler profile; callers own formats and errors."""
+    index_raw, entry = verify_index(config)
+    ready = decode(ready_raw)
+    fields = {'format','indexRevision','indexSha256','realizationId','target','observedOS','executable','provenance','resources'}
+    if type(ready) is not dict or set(ready) != fields: refuse()
+    if (ready['format'] != ready_format or ready['indexRevision'] != config.index_revision or
+        ready['indexSha256'] != config.index_sha256 or ready['realizationId'] != config.realization_id or
+        ready['target'] != config.observed_target or ready['observedOS'] != config.observed_os): refuse()
+    expected_exe = {**entry['executable'], 'path': executable}
+    if ready['executable'] != expected_exe: refuse()
+    binary_path = config.output / executable
+    binary = read(binary_path)
+    if len(binary) != expected_exe['bytes'] or hashlib.sha256(binary).hexdigest() != expected_exe['sha256'] or binary_path.stat().st_mode & 0o777 != 0o555: refuse()
+    provenance_path = config.output / 'provenance.json'
+    provenance_raw = read(provenance_path, json_limit)
+    if provenance_mode and provenance_path.stat().st_mode & 0o777 != 0o444: refuse()
+    ready_path = config.output / 'ready.json'
+    if ready_present and provenance_mode and ready_path.stat().st_mode & 0o777 != 0o444: refuse()
+    sha = lambda raw: hashlib.sha256(raw).hexdigest()
+    if ready['provenance'] != {'path':'provenance.json','sha256':sha(provenance_raw),'bytes':len(provenance_raw)}: refuse()
+    provenance = decode(provenance_raw)
+    if type(provenance) is not dict or set(provenance) != {'format','indexRevision','indexSha256','realizationId','manifestHex','custodyHex','resources','qualification'}: refuse()
+    if (provenance['format'] != provenance_format or provenance['indexRevision'] != config.index_revision or
+        provenance['indexSha256'] != config.index_sha256 or provenance['realizationId'] != config.realization_id): refuse()
+    manifest_raw = bytes.fromhex(provenance['manifestHex']); custody_raw = bytes.fromhex(provenance['custodyHex'])
+    for raw, desc in ((manifest_raw,entry['manifest']),(custody_raw,entry['assemblyCustody'])):
+        if len(raw) != desc['bytes'] or sha(raw) != desc['sha256']: refuse()
+    manifest = decode(manifest_raw); validate_manifest(manifest)
+    if manifest['realizationId'] != config.realization_id or manifest['build']['platform']['observedOS'] != config.observed_os or manifest['executable'] != entry['executable']: refuse()
+    custody = decode(custody_raw); artifacts = {d['path']:d for d in custody['artifacts']}; expected_resources=[]
+    for name in resource_paths():
+        original = manifest['backendManifests'][0]['path'] if name == 'backend-manifest.json' else schema_base + name[len('schemas/'):]
+        expected_resources.append({**artifacts[original], 'path':name})
+    if ready['resources'] != expected_resources or provenance['resources'] != expected_resources: refuse()
+    for desc in expected_resources:
+        path = config.output / desc['path']; raw = read(path, json_limit)
+        if len(raw) != desc['bytes'] or sha(raw) != desc['sha256'] or (resource_mode and path.stat().st_mode & 0o777 != 0o444): refuse()
+    verify_tree(config.output, (executable,'provenance.json') + resource_paths() + (('ready.json',) if ready_present else ()))
+    if read(config.index_path, json_limit) != index_raw: refuse()
+    return installation_type(config, ready_raw)
+
 def mark_cleanup(primary: BaseException) -> None:
     """Best-effort safe marker; annotation failure cannot replace the primary."""
     try:setattr(primary,'cleanup_failed',True)
