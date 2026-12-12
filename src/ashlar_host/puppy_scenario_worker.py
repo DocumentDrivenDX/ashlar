@@ -11,6 +11,7 @@ from .puppy_finite_local import PuppyFiniteLoopbackConfig,PuppyGremlinLoopbackCo
 from .puppy_scenario_configuration import parse_puppy_scenario_configuration,with_puppy_scenario_credentials
 from .puppy_scenario_sources import open_puppy_scenario_source
 from .puppy_scenario_preparation import PuppyScenarioPreparationConfig,prepare_puppy_scenarios
+from .puppy_storage import rewrite_duckdb_storage_v64
 from .puppy_scenario_native import execute_owned_puppy_scenarios
 
 REPORT_LIMIT=16777216
@@ -99,7 +100,9 @@ def run_puppy_scenario_worker(configuration,*,control_fd,invocation_nonce,config
                 for role,path in (('model',files.model),('graph',files.graph),('pack',files.pack)):
                     original=InvocationFile.read(path,262144);_write(output/(files.name+'-original-'+role+'.json'),original.raw,262144);original.renew(262144)
             sources=tuple(use.source for use in uses);pack_bytes=tuple(use.pack_bytes for use in uses);exports=tuple(exports)
-            preparation=prepare_puppy_scenarios(PuppyScenarioPreparationConfig(pack_bytes,output/'prepared'),sources=sources,exports=exports)
+            def rewrite(database):
+                rewrite_duckdb_storage_v64(database,docker=config.runtime.docker,docker_host=config.runtime.docker_host,image=config.runtime.image)
+            preparation=prepare_puppy_scenarios(PuppyScenarioPreparationConfig(pack_bytes,output/'prepared'),sources=sources,exports=exports,storage_rewrite=rewrite)
             def execute(username,password):
                 r=config.runtime;common=dict(docker=r.docker,docker_host=r.docker_host,image=r.image,name=r.name,prepared=output/'prepared',username=username,password=password,http_port=r.http_port,bolt_port=r.bolt_port,deadline_seconds=config.bounds.native_seconds)
                 runtime=PuppyGremlinLoopbackConfig(**common,gremlin_port=r.gremlin_port)if r.protocol=='Gremlin'else PuppyFiniteLoopbackConfig(**common)

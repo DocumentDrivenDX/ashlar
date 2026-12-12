@@ -14,7 +14,7 @@ placeholder. Release and custody selectors come exclusively from the export repo
   "output": "/absolute/private/fresh-puppy-output",
   "docker": "/absolute/path/to/docker",
   "docker_host": "unix:///absolute/path/to/docker.sock",
-  "image": "sha256:CACHED_IMAGE_SHA256",
+  "image": "sha256:0e0b1796ddc69744864db8709a5a908efeaaeeb4a3b37abb949e287842f72310",
   "name": "ashlar-immutable-example",
   "username": "YOUR_LOCAL_USERNAME",
   "password": "YOUR_LOCAL_PASSWORD",
@@ -24,10 +24,14 @@ placeholder. Release and custody selectors come exclusively from the export repo
 }
 ```
 
-Use an existing cached PuppyGraph image digest and two free loopback ports.
+Use the pinned PuppyGraph 1.13.0 image digest above and two free loopback ports.
 The command creates one owned container with 2 CPUs and 3 GB memory, mounts the
 prepared carrier read-only, and stops/removes that container on exit. It does not
 pull images. Select a fresh output directory under an existing private parent.
+Any other image digest is refused. Host DuckDB 2.0.0 writes storage version 999,
+which this image's DuckDB 1.0.0 cannot read. The command exports that file as
+Parquet and imports it with the image CLI before sealing the receipt, so no
+separate storage rewrite is required.
 
 ```sh
 ashlar configure-puppy-immutable-export \

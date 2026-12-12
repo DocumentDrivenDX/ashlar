@@ -25,7 +25,8 @@ class Tests(unittest.TestCase):
                 root=Path(directory).resolve();config,release=self.configuration(root);events=[]
                 if gremlin:
                     value=json.loads(config.read_text());value.update(profile=cli.GREMLIN_PROFILE,language='Gremlin',gremlin_port=25482);config.write_text(json.dumps(value))
-                def prepare(export,out,*,policy,context):
+                def prepare(export,out,*,policy,context,storage_rewrite=None):
+                    self.assertTrue(callable(storage_rewrite))
                     digest=export.release.sha256;policy.admit_original_release(export.release,context);events.append('prepare');out.mkdir();(out/'db').write_bytes(b'inert');(out/'model.json').write_bytes(b'{}')
                     return {'release_sha256':digest}
                 @contextmanager

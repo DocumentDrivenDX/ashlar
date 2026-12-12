@@ -57,7 +57,8 @@ def _encoded(value):
 
 def prepare_puppy_scenarios(config: PuppyScenarioPreparationConfig, *,
                             sources: tuple[FinitePackSource, FinitePackSource],
-                            exports: tuple[LocalGraphExportUse, LocalGraphExportUse]) -> dict:
+                            exports: tuple[LocalGraphExportUse, LocalGraphExportUse],
+                            storage_rewrite=None) -> dict:
     """Prepare four exact readonly tables while authentic source/file owners renew."""
     if type(config) is not PuppyScenarioPreparationConfig:
         raise ValueError('Typed original17 preparation configuration required')
@@ -130,6 +131,9 @@ def prepare_puppy_scenarios(config: PuppyScenarioPreparationConfig, *,
                 renew(); connection.execute('COMMIT'); connection.execute('CHECKPOINT')
             except BaseException as error: failure = error
             finish(failure, [connection.close])
+            if storage_rewrite is not None:
+                if not callable(storage_rewrite): raise ValueError('Explicit carrier storage rewrite required')
+                storage_rewrite(database)
             database.chmod(0o444)
             if not 0 < database.stat().st_size <= 33554432:
                 raise ValueError('Finite prepared database bound exceeded')
