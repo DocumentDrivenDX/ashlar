@@ -49,7 +49,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -e '.[dev,diagnostics]'
-      - run: pytest -n 4 -m "not slow and not spark" tests
+      - run: pytest -n 4 -m "not slow and not spark" tests --durations=25
 
   package:
     if: github.event_name != 'schedule'
