@@ -14,7 +14,7 @@ placeholder. Release and custody selectors come exclusively from the export repo
   "output": "/absolute/private/fresh-puppy-output",
   "docker": "/absolute/path/to/docker",
   "docker_host": "unix:///absolute/path/to/docker.sock",
-  "image": "sha256:CACHED_IMAGE_SHA256",
+  "image": "puppygraph/puppygraph@sha256:0e0b1796ddc69744864db8709a5a908efeaaeeb4a3b37abb949e287842f72310",
   "name": "ashlar-immutable-example",
   "username": "YOUR_LOCAL_USERNAME",
   "password": "YOUR_LOCAL_PASSWORD",
@@ -24,10 +24,21 @@ placeholder. Release and custody selectors come exclusively from the export repo
 }
 ```
 
-Use an existing cached PuppyGraph image digest and two free loopback ports.
+Pull the pinned PuppyGraph 1.13.0 image once, then select it by that reference
+and two free loopback ports. The query command passes `--pull=never` and refuses
+any other image reference.
+
+```sh
+docker pull puppygraph/puppygraph@sha256:0e0b1796ddc69744864db8709a5a908efeaaeeb4a3b37abb949e287842f72310
+```
+
 The command creates one owned container with 2 CPUs and 3 GB memory, mounts the
-prepared carrier read-only, and stops/removes that container on exit. It does not
-pull images. Select a fresh output directory under an existing private parent.
+prepared carrier read-only, and stops/removes that container on exit. Select a
+fresh output directory under an existing private parent. Host DuckDB 2.0.0
+writes storage version 999, which this image's DuckDB 1.0.0 cannot read. The
+command exports that file as Parquet and imports it with the image CLI before
+sealing the receipt, so no separate storage rewrite is required. The receipt
+then records storage version 64 and this image reference.
 
 ```sh
 ashlar configure-puppy-immutable-export \
@@ -69,16 +80,6 @@ before and after the corpus. Incoming GraphSON frames are retained before strict
 decoding; duplicate keys and unsupported scalar families refuse. Count conversion
 accepts exact signed 64-bit SDK values without changing graph identity strings.
 
-The installed-wheel check
-passed all seven Cypher cases over an original Truss 15 parallel-edge release,
-using Python 3.12.15, DuckDB 1.5.0 and Neo4j 5.28.2 with the pinned PuppyGraph
-1.13.0 image. All four ordered edge pairs, one distinct target and isolated-node
-zero counts matched; the owned container was removed before success publication.
 Readiness alone may retry temporary backend errors within the selected deadline.
-Model submission and graph queries are never retried.
-
-The installed Gremlin check
-passed the same seven cases using GremlinPython 3.7.3 and the same pinned image
-and original release. Both language projections passed their opening and closing
-checks, and the owned container was removed. Original incoming GraphSON frames
-are retained in the evidence archive.
+Model submission and graph queries are never retried. Incoming GraphSON frames
+are retained before strict decoding.

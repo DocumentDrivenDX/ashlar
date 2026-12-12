@@ -11,5 +11,6 @@ Ashlar is a property-graph toolkit on Delta tables. See `README.md` for what it 
 - Never commit run output, receipts, packets or built bundles. Attach them to a PR or a CI
   artifact. Do not write evidence, qualification or handoff documents.
 - A support claim in the README or microsite must be exercised by a CI test. Anything that
-  needs a Databricks, Fabric or PuppyGraph service is experimental.
+  needs a Databricks or Fabric service is experimental. PuppyGraph runs as a local container,
+  not a hosted service, and it stays experimental until a CI job exercises a live engine.
 - Use local systems for native checks, never a shared default cluster.

@@ -10,6 +10,7 @@ from .evolution_producer import capture
 from .lifecycle import finish
 from .puppy_finite_local import PuppyScenarioContainerReceipt
 from .puppy_scenario_configuration import PuppyScenarioInvocationConfig
+from .puppy_storage import PUPPYGRAPH_IMAGE, cached_image_id
 
 
 def decode_scenario_creation(raw, config, nonce):
@@ -80,7 +81,11 @@ def cleanup_scenario_container(config, receipt, *, invocation_nonce, deadline=No
     if type(value) is not list or len(value) != 1: raise PermissionError('Exact owned inspection required')
     row = value[0]
     host = row['HostConfig']
-    if (row['Id'] != receipt.container_id or row['Image'] != receipt.image
+    image_ok = row['Image'] == receipt.image
+    if not image_ok and type(row.get('Config')) is dict and row['Config'].get('Image') == receipt.image == PUPPYGRAPH_IMAGE:
+        inspected = json.loads(docker(['image', 'inspect', receipt.image]))
+        image_ok = cached_image_id(inspected, receipt.image) == row['Image']
+    if (row['Id'] != receipt.container_id or not image_ok
             or row['Name'] != '/'+receipt.name
             or row['Config'].get('Labels', {}).get('ashlar.scenario.invocation') != receipt.invocation_nonce
             or type(host['NanoCpus']) is not int or host['NanoCpus'] != 2000000000

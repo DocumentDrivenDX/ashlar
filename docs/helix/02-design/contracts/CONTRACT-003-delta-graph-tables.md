@@ -1256,6 +1256,17 @@ complete canonical inventory before and after preparation. It MUST remain an
 explicit entrypoint separate from retention-report preparation. Neither path may
 invent retention metadata, repair the original manifest or fall back to the other
 profile when admission fails. Shared carrier writing MUST preserve full-row parity.
+The local query commands that mount a carrier into the pinned PuppyGraph 1.13.0
+image (`puppygraph/puppygraph@sha256:0e0b1796ddc69744864db8709a5a908efeaaeeb4a3b37abb949e287842f72310`)
+MUST seal a storage-version-64 file. Host DuckDB 2.0.0 writes storage version
+999, which that image's DuckDB 1.0.0 refuses, and `storage_compatibility_version`
+does not rewrite the header. Those commands MUST export the host file as Parquet
+and import it with `/home/ubuntu/duckdb` from that repository@digest reference,
+into the original filename, before the receipt hash. The filename stem is the
+catalog name and MUST NOT be `carrier`. A receipt for that rewrite records
+storage version 64 and the same image reference. `prepare-puppy-release`,
+commerce, and finite-pack writers stay on the host DuckDB 2.0.0 file. The
+`prepare-puppy-release` file cannot be read by PuppyGraph 1.13.0.
 
 A production adapter MUST qualify activation and rollback rather than infer
 atomic switching from schema upload. Readers remain bound to one validated

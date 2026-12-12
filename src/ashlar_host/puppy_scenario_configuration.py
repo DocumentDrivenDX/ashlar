@@ -6,6 +6,7 @@ import json,re
 from pathlib import Path
 from .config import ProducerConfig
 from .local_graph_export import LocalGraphExportSelection
+from .puppy_storage import explicit_image_reference
 
 PROFILE='ashlar-original17-puppygraph-invocation/0.1'
 MAP_PUPPY='ashlar-puppygraph-1.13-flat-valuemap/0.1'
@@ -84,7 +85,7 @@ class PuppyScenarioRuntimeConfig:
         text=_text(self.docker_host,4103)
         if not text.startswith('unix://')or '?'in text or '#'in text:raise ValueError('Explicit local Docker socket required')
         _decode_path(text[7:])
-        if type(self.image)is not str or re.fullmatch('sha256:[0-9a-f]{64}',self.image)is None:raise ValueError('Explicit cached image digest required')
+        if not explicit_image_reference(self.image):raise ValueError('Explicit cached image digest required')
         if type(self.name)is not str or re.fullmatch('ashlar-[a-z0-9-]{1,80}',self.name)is None:raise ValueError('Explicit fresh owned name required')
         if type(self.protocol)is not str or self.protocol not in ('Cypher','Gremlin'):raise ValueError('One explicit native protocol required')
         ports=[self.http_port,self.bolt_port]

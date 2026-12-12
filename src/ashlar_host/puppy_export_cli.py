@@ -8,6 +8,7 @@ from .evolution_cli import InvocationFile
 from .local_graph_export import LocalGraphExportSelection,open_local_graph_export
 from .lifecycle import owned_context,finish
 from .puppy_carrier import prepare_private_carrier
+from .puppy_storage import rewrite_duckdb_storage_v64
 from .puppy_finite_local import ImmutableExportPreparationPolicy,PuppyFiniteLoopbackConfig,PuppyGremlinLoopbackConfig,open_puppy_export_local
 from .puppy_native import PuppyNativeReleaseAdapter
 from .puppy_release import PuppyReleaseOwner,PuppyReleaseHandle
@@ -94,7 +95,9 @@ def run_puppy_export_command(configuration):
             corpus=immutable_gremlin_corpus(export.release)if gremlin else immutable_corpus(export.release);root.mkdir(mode=0o700)
             policy=ImmutableExportPreparationPolicy(export)
             with owned_context(policy.writer(export.context)):
-                receipt=prepare_private_carrier(export,root/'prepared',policy=policy,context=export.context)
+                def rewrite(database):
+                    return rewrite_duckdb_storage_v64(database,docker=runtime.docker,docker_host=runtime.docker_host,image=runtime.image)
+                receipt=prepare_private_carrier(export,root/'prepared',policy=policy,context=export.context,storage_rewrite=rewrite)
             receipt_path=private_file(root/'prepared/receipt.json',receipt);receipt_raw=receipt_path.read_bytes()
             runtime=replace(runtime,prepared=root/'prepared')
             def failure(value):

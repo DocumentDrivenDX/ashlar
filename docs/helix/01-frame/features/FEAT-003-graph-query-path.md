@@ -136,6 +136,43 @@ FEAT-002, FEAT-004 for incremental progress, PRD FR-3, and query research.
 GraphFrames execution is a required integration lane; installing it is not a
 prerequisite for native Databricks singleton reads or other independent engines.
 
+## Local runs
+
+The pinned local image is PuppyGraph 1.13.0,
+`puppygraph/puppygraph@sha256:0e0b1796ddc69744864db8709a5a908efeaaeeb4a3b37abb949e287842f72310`.
+It answered the finite immutable-export corpus in Cypher and Gremlin, and all
+seventeen original archaeology and ecology scenarios in both languages, against
+independent expected results. PuppyGraph 1.23.1 answered those seventeen
+Gremlin scenarios. Its Cypher run stopped at the archaeology `evidence-links`
+case, where the optional source occurrence witness bag differed from the
+independent oracle. The scenario runner stops at the first mismatch, so the
+later archaeology Cypher cases and all ecology Cypher cases did not run on
+1.23.1. The documented local commands therefore use 1.13.0 only. That image
+bundles DuckDB 1.0.0, which reads storage version 64 and refuses a host DuckDB
+2.0.0 file (storage version 999). `storage_compatibility_version` does not
+change the header. The two local query commands export the carrier as Parquet
+and import it with the image CLI, into the original filename, before sealing
+the receipt. When that rewrite runs, the receipt records storage version 64
+and the pinned image reference. `duckdb_version` remains the host library that
+exported the Parquet. Every other DuckDB writer stays on the host 2.0.0 file.
+This is not a CI engine and it does not make a support claim.
+
+QUERY-03: the local PuppyGraph Cypher and Gremlin lanes can be qualified on
+this finite corpus and on the seventeen scenarios. Weft SQL joins on
+publication-pinned data, GraphFrames, and Fabric GQL still need their own
+runtimes. Recursive SQL stays an optional version-gated experiment.
+
+QUERY-05: a local run can name node and edge counts for these tiny graphs.
+`result.json` does not record degree skew, isolated fraction, property width,
+or elapsed time. Selectivity, a stored query plan, cost, and a cloud compute
+record still need Databricks or Fabric.
+
+DuckDB on Parquet is the recommended light local engine for joins. This
+repository does not include a DuckDB engine adapter, a DuckPGQ test, or a
+stored result for a recursive query. DuckPGQ stays optional. DataFusion is not
+planned. Polars is not planned. Stable Polars SQL documents joins, windows,
+and `QUALIFY`, and does not document `WITH` or a property-graph language.
+
 ## Out of Scope
 
 New query language/compiler, general path algorithms, GraphQL, MCP, production

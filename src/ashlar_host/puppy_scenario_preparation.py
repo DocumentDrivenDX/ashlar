@@ -13,6 +13,7 @@ from .graphframes_pack_scenarios import prepare_scenarios, bag
 from .local_graph_export import LocalGraphExportUse
 from .private_graph_custody import decode_custody_bytes
 from .lifecycle import finish, owned_context
+from .puppy_storage import PUPPYGRAPH_IMAGE
 
 PROFILE = 'ashlar-original17-puppygraph-preparation/0.1'
 NAMES = ('archaeology', 'ecology')
@@ -57,7 +58,8 @@ def _encoded(value):
 
 def prepare_puppy_scenarios(config: PuppyScenarioPreparationConfig, *,
                             sources: tuple[FinitePackSource, FinitePackSource],
-                            exports: tuple[LocalGraphExportUse, LocalGraphExportUse]) -> dict:
+                            exports: tuple[LocalGraphExportUse, LocalGraphExportUse],
+                            storage_rewrite=None) -> dict:
     """Prepare four exact readonly tables while authentic source/file owners renew."""
     if type(config) is not PuppyScenarioPreparationConfig:
         raise ValueError('Typed original17 preparation configuration required')
@@ -130,6 +132,10 @@ def prepare_puppy_scenarios(config: PuppyScenarioPreparationConfig, *,
                 renew(); connection.execute('COMMIT'); connection.execute('CHECKPOINT')
             except BaseException as error: failure = error
             finish(failure, [connection.close])
+            rewritten = None
+            if storage_rewrite is not None:
+                if not callable(storage_rewrite): raise ValueError('Explicit carrier storage rewrite required')
+                rewritten = storage_rewrite(database)
             database.chmod(0o444)
             if not 0 < database.stat().st_size <= 33554432:
                 raise ValueError('Finite prepared database bound exceeded')
@@ -141,6 +147,9 @@ def prepare_puppy_scenarios(config: PuppyScenarioPreparationConfig, *,
                       'database_sha256':hashlib.sha256(database.read_bytes()).hexdigest(),
                       'database_bytes':database.stat().st_size,'duckdb_version':duckdb.__version__,
                       'engine_executed':False,'qualification':'Original17 preparation only; no native or publication authority.'}
+            if rewritten == PUPPYGRAPH_IMAGE:
+                answer['storage_version'] = 64
+                answer['storage_image'] = rewritten
             for name, value in (('model.json',model),('receipt.json',answer)):
                 raw = model_raw if name == 'model.json' else _encoded(value)
                 fd=os.open(config.output/name,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)

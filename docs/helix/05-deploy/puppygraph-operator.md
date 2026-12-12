@@ -60,7 +60,12 @@ carrier hashes remain authoritative byte pins, and changed model collisions
 refuse during activation.
 
 The command retains `original-intent.json`, the release-qualified `.duckdb`
-file, `model.json`, and `receipt.json`. The completed receipt follows provider
+file, `model.json`, and `receipt.json`. That file is host DuckDB 2.0.0.
+PuppyGraph 1.13.0 cannot read the file `prepare-puppy-release` writes, so
+activating that file fails. `query-puppy-immutable-export` and
+`query-original-pack-puppygraph` rewrite their own carriers to storage version
+64 with the pinned image's DuckDB before sealing the receipt. The completed
+receipt follows provider
 cleanup and closing original-file checks. A failed preparation may leave owned
 incomplete files; it cannot be resumed by treating their presence or absence as
 authority. Prepared artifacts do not activate PuppyGraph, extend source grants,

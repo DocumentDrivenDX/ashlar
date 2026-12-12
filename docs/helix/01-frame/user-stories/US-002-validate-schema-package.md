@@ -54,6 +54,8 @@ and [CONTRACT-004](../../02-design/contracts/CONTRACT-004-publication-resolver.m
 - [ ] **US-002-AC6** — Given a Truss-shaped fixture, its canonical and graph-serving representations preserve source IDs, property missing/null distinctions, exact values, typed endpoints, independent edge identities and retained content, or explicitly refuse/report an unsupported projection.
 - [ ] **US-002-AC7** — Given the selected native Delta layout, singleton lookup runs without Fabric and reports measured cold/warm results against the provisional budgets on the pinned target, with misses informing tuning rather than gating the Unity Catalog Delta architecture; graph adapter mappings preserve isolated nodes and parallel paths with explicit target limits.
 
+Local graph runs do not close AC1 or AC7. AC1 still needs the package DDL and the valid fixture, including isolated A0, on a pinned Databricks target. AC7 still needs native Delta singleton cold and warm measurements without Fabric, against the provisional budgets, on that target. A local PuppyGraph mapping targets the isolate and parallel edges on the tiny immutable-export graph. Those runs did not measure Delta singleton cost or Unity Catalog budgets.
+
 - [ ] **US-002-AC8** — Given a pinned UMF physical model, when I generate the installation package and schema diagram, then both derive from that model, preserve declared Delta semantics and refuse unsupported meaning instead of silently dropping it.
 
 ## Edge Cases
