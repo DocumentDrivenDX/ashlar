@@ -71,6 +71,8 @@ def verify_installed_profile(config, ready_raw, *, ready_present, layout,
                             read, decode, verify_index, verify_tree, validate_manifest,
                             json_limit, schema_base, resource_paths, refuse):
     """Verify a closed installed compiler profile; callers own formats and errors."""
+    if (layout.profile not in _LAYOUTS or layout is not _LAYOUTS[layout.profile]
+            or (layout.executable,layout.ready_format) != (executable,ready_format)): refuse()
     index_raw, entry = verify_index(config)
     ready = decode(ready_raw)
     fields = {'format','indexRevision','indexSha256','realizationId','target','observedOS','executable','provenance','resources'}
