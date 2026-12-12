@@ -6,7 +6,6 @@ local-writer scope, not crash durability, native query or publication proof.
 """
 from __future__ import annotations
 from dataclasses import dataclass, replace
-import hashlib
 import os
 from pathlib import Path
 import selectors
@@ -28,9 +27,6 @@ from .weft_paths_keys_package import (
 
 def _refuse():
     raise PathsKeysInstallationError('ASHLAR-WEFT-PATHS-KEYS-REFUSED')
-
-
-def _sha(raw): return hashlib.sha256(raw).hexdigest()
 
 
 def _marker(primary):

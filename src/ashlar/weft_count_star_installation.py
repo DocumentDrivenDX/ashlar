@@ -6,7 +6,6 @@ local-writer scope, not crash durability, native query or publication proof.
 """
 from __future__ import annotations
 from dataclasses import dataclass
-import hashlib
 from pathlib import Path
 import subprocess
 
@@ -22,9 +21,6 @@ from .weft_count_star_package import (
 
 def _refuse():
     raise CountStarInstallationError('ASHLAR-WEFT-COUNT-STAR-REFUSED')
-
-
-def _sha(raw): return hashlib.sha256(raw).hexdigest()
 
 
 def _marker(primary):

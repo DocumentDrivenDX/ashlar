@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Owned local file/process mechanics; no package proof, trust or SDK ownership.
+"""Owned local mechanics, including closed installed-profile custody verification.
+
+Profile packages retain ownership of package proof and trust decisions.
 
 Ready publication is a no-clobber availability commit under cooperating directory
 writers. It is not a crash-durability guarantee. Profile layouts are closed here;
-verification callbacks remain responsible for the owning package proof.
+the helper verifies their ready/provenance/file custody while callbacks retain
+responsibility for each profile's package proof and trust.
 """
 from __future__ import annotations
 from dataclasses import dataclass, replace

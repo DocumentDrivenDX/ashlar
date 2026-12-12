@@ -50,6 +50,7 @@ class Tests(unittest.TestCase):
                     self.admit_run(original, context)
                     if type(inventory.slots) is not tuple or len(inventory.slots) != 8:
                         raise PermissionError('complete original eight-slot custody required')
+                    outer.host.policy.admit_ledger(original, inventory, context)
                 def admit_attempt(self, original, ordinal, plan, context):
                     self.admit_run(original, context)
                     outer.host.policy.admit_attempt(original, ordinal, plan, context)
@@ -194,8 +195,11 @@ class Tests(unittest.TestCase):
         def opening_drift(*args):
             original(*args)
             ledger.connection.execute("UPDATE original_slot SET descriptor=? WHERE ordinal=7", (b'foreign',))
+        del ledger._admitted_inventory
+        self.host.policy.admit_attempt = ledger._test_original_authority
         self.host.policy.admit_ledger = opening_drift
-        with self.assertRaises(EvolutionPlanError): ledger.attempt(0).start(plan, self.driver.context)
+        with self.assertRaisesRegex(EvolutionPlanError, 'changed during current admission'):
+            ledger.attempt(0).start(plan, self.driver.context)
 
     def test_passive_selection_has_no_authority_and_exact_original_request(self):
         from ashlar_host.evolution_run import EvolutionRunRequestSelection, encoded
@@ -287,7 +291,7 @@ class Tests(unittest.TestCase):
 
     def test_passive_held_body_cancellation_renews_all_original_gates(self):
         from ashlar_host.evolution_run import EvolutionRunAttemptJournal
-        ledger, plan = self.retained_ledger(focused=True); journal = ledger.attempt(0)
+        ledger, plan = self.retained_ledger(); journal = ledger.attempt(0)
         load = EvolutionRunAttemptJournal.load; source = self.driver.source_admit
         facts = self.driver.admission_facts; events = []
         primary = KeyboardInterrupt('held publication body cancelled')

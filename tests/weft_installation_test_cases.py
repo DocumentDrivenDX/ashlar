@@ -15,7 +15,6 @@ from unittest.mock import patch
 
 class InstallationCases:
     installation = None
-    package = None
     config_type = None
     verified_type = None
     installation_type = None

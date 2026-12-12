@@ -7,7 +7,6 @@ from weft_installation_test_cases import InstallationCases
 
 class PathsKeysInstallationTests(InstallationCases,unittest.TestCase):
     installation=installation
-    package=__import__('ashlar.weft_paths_keys_package',fromlist=['*'])
     config_type=PathsKeysInstallationConfig
     verified_type=VerifiedPathsKeysPackage
     installation_type=PathsKeysInstallation
