@@ -25,7 +25,8 @@ def canonical(value):
 @pytest.mark.skipif("ASHLAR_WEFT_PROFILE_WHEEL" not in os.environ, reason="select the released Weft wheel and schema directory")
 def test_released_compiler_bytes_and_sql_survive_pinned_read(tmp_path):
     from ashlar.weft_056_distribution import (
-        SCHEMA_SHA256, Weft056Distribution, Weft056Paths, Weft059Distribution, Weft059Paths,
+        SCHEMA_SHA256, Weft056Distribution, Weft056Paths, Weft056Refused,
+        Weft059Distribution, Weft059Paths,
     )
     from ashlar_host.managed_current_core import bind_current_core
     from ashlar_host.managed_current_weft_binding import managed_current_sdk_pages_request
@@ -60,7 +61,12 @@ def test_released_compiler_bytes_and_sql_survive_pinned_read(tmp_path):
     })
     path = tmp_path / "index.json"
     path.write_bytes(index)
-    compiler = compiler_type(paths_type(path, sha256(index).hexdigest()))
+    paths = paths_type(path, sha256(index).hexdigest())
+    if dist.version == "0.4.56" and (root / "weft/weft.abi3.so").stat().st_size > 32 * 1024 * 1024:
+        with pytest.raises(Weft056Refused):
+            compiler_type(paths)
+        return
+    compiler = compiler_type(paths)
 
     bundle = bind_current_core(_current_admission(), _xxhash_config())
     inputs = _inputs(bundle)

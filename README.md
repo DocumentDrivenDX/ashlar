@@ -22,7 +22,8 @@ runtime dependencies. Extras add the engines:
 | `duckdb`, `puppy`, `puppy-gremlin` | graph export and PuppyGraph query adapters |
 | `diagnostics` | OpenTelemetry (Python 3.11) |
 
-For local release-profile checks, select `truss-local-058` and `typed-sdk-059` in a
+The release-profile checks are opt-in and run locally. CI covers the standard
+unit and package suites. To run the release-profile checks, select `truss-local-058` and `typed-sdk-059` in a
 separate environment. The existing `truss-local` and `typed-sdk` extras select Truss
 0.0.55 and Weft 0.4.56. The Truss 0.0.58 selection uses a fresh local catalog with its
 own native PostgreSQL client tuple. Select the matching local PostgreSQL runtime

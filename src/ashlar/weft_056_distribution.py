@@ -24,7 +24,6 @@ SCHEMA_SHA256 = {
     'logical-plan-v0.4.1.schema.json': '7e48576b69a688c41894ce033af7bcb9a0792e1346010b4f5b19887ad536112f',
 }
 MAX_INDEX=1_048_576; MAX_FILE=32*1024*1024; MAX_REQUEST=1_048_576; MAX_RESPONSE=1_048_576
-MAX_NATIVE_MODULE = 64 * 1024 * 1024
 
 class Weft056Refused(ValueError):
     """Payload-free refusal of a pinned public Weft runtime."""
@@ -67,6 +66,7 @@ class Weft056Distribution:
     profile = PROFILE
     wheel_sha256 = WHEEL_SHA256
     paths_type = Weft056Paths
+    native_module_limit = MAX_FILE
 
     def __init__(self,paths: Weft056Paths):
         _require(type(paths)is self.paths_type); paths.__post_init__(); self.paths=paths
@@ -107,7 +107,7 @@ class Weft056Distribution:
         for item in files:
             _require(type(item)is dict and set(item)=={'path','bytes','sha256'} and type(item['path'])is str and not item['path'].startswith('/')
                 and all(p not in ('','.','..') for p in item['path'].split('/')) and type(item['bytes'])is int)
-            limit = MAX_NATIVE_MODULE if item['path'] == 'weft/weft.abi3.so' else MAX_FILE
+            limit = self.native_module_limit if item['path'] == 'weft/weft.abi3.so' else MAX_FILE
             _require(0 <= item['bytes'] <= limit)
             rel=item['path']; _require(rel not in expected_paths); expected_paths.add(rel)
             raw=_read(root/rel,limit); _require(len(raw)==item['bytes'] and hashlib.sha256(raw).hexdigest()==item['sha256'])
@@ -158,3 +158,4 @@ class Weft059Distribution(Weft056Distribution):
         ('Linux', 'aarch64'): '94e2d38db6e7157a90e9dc53866bc029da2a272e4c456975e448ba551cbf4ce9',
     }
     paths_type = Weft059Paths
+    native_module_limit = 64 * 1024 * 1024

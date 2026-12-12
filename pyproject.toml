@@ -45,7 +45,7 @@ typed-sdk-059 = [
 ]
 duckdb = ["duckdb==2.0.0"]
 puppy = ["duckdb==2.0.0", "neo4j==6.4.1"]
-puppy-gremlin = ["duckdb==2.0.0", "neo4j==6.4.1", "gremlinpython==3.8.2"]
+puppy-gremlin = ["duckdb==2.0.0", "neo4j==6.4.1", "gremlinpython==3.8.2; python_version >= '3.10' and python_version < '3.14'"]
 diagnostics = [
     "opentelemetry-api==1.45.2; python_version == '3.11'",
     "opentelemetry-sdk==1.45.2; python_version == '3.11'",
@@ -69,7 +69,7 @@ dev = [
     "pytest-xdist>=3",
     "duckdb>=2,<3",
     "neo4j>=6.4,<7",
-    "gremlinpython==3.8.2",
+    "gremlinpython==3.8.2; python_version >= '3.10' and python_version < '3.14'",
     "aiohttp>=3.9",
     "jsonschema>=4.26",
     "pydantic>=2",
