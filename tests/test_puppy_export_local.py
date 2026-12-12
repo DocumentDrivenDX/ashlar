@@ -122,3 +122,28 @@ class Tests(unittest.TestCase):
                 finally:db.close()
                 self.assertEqual(hashlib.sha256((root/'prepared'/receipt['database_name']).read_bytes()).hexdigest(),receipt['database_sha256'])
                 self.assertEqual(len(graph['nodes']),2);self.assertEqual(len(graph['edges']),2)
+
+    def test_receipt_hash_follows_the_rewritten_carrier(self):
+        from ashlar_host.local_graph_export import open_local_graph_export, LocalGraphExportSelection
+        from ashlar_host.puppy_carrier import prepare_private_carrier
+        from ashlar_host.puppy_storage import PUPPYGRAPH_IMAGE
+        archive=Path(__file__).resolve().parents[1]/'tests/fixtures/golden/truss15-parallel-export-20261013/actual.tar.gz'
+        with tempfile.TemporaryDirectory()as directory,tarfile.open(archive)as original:
+            root=Path(directory).resolve();raw=original.extractfile('export.json-release.json').read();custody=original.extractfile('export.json-custody.json').read()
+            (root/'release').write_bytes(raw);(root/'custody').write_bytes(custody)
+            selection=LocalGraphExportSelection(root/'release',root/'custody',hashlib.sha256(raw).hexdigest(),hashlib.sha256(custody).hexdigest())
+            host_hash={}
+            def rewrite(database):
+                host_hash['sha256']=hashlib.sha256(database.read_bytes()).hexdigest()
+                database.write_bytes(b'storage-v64-stand-in')
+                return PUPPYGRAPH_IMAGE
+            with open_local_graph_export(selection)as export:
+                policy=ImmutableExportPreparationPolicy(export)
+                with policy.writer(export.context):
+                    receipt=prepare_private_carrier(export,root/'prepared',policy=policy,context=export.context,storage_rewrite=rewrite)
+            sealed=(root/'prepared'/receipt['database_name']).read_bytes()
+            self.assertEqual(sealed,b'storage-v64-stand-in')
+            self.assertEqual(receipt['database_sha256'],hashlib.sha256(sealed).hexdigest())
+            self.assertNotEqual(receipt['database_sha256'],host_hash['sha256'])
+            self.assertEqual(receipt['storage_version'],64)
+            self.assertEqual(receipt['storage_image'],PUPPYGRAPH_IMAGE)

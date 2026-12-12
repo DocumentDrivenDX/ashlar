@@ -96,7 +96,7 @@ def run_puppy_export_command(configuration):
             policy=ImmutableExportPreparationPolicy(export)
             with owned_context(policy.writer(export.context)):
                 def rewrite(database):
-                    rewrite_duckdb_storage_v64(database,docker=runtime.docker,docker_host=runtime.docker_host,image=runtime.image)
+                    return rewrite_duckdb_storage_v64(database,docker=runtime.docker,docker_host=runtime.docker_host,image=runtime.image)
                 receipt=prepare_private_carrier(export,root/'prepared',policy=policy,context=export.context,storage_rewrite=rewrite)
             receipt_path=private_file(root/'prepared/receipt.json',receipt);receipt_raw=receipt_path.read_bytes()
             runtime=replace(runtime,prepared=root/'prepared')

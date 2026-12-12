@@ -6,12 +6,12 @@ import stat
 import tempfile
 import unittest
 from unittest.mock import patch
-from ashlar_host.puppy_storage import PUPPYGRAPH_IMAGE, rewrite_duckdb_storage_v64
+from ashlar_host.puppy_storage import PUPPYGRAPH_IMAGE, cached_image_id, explicit_image_reference, rewrite_duckdb_storage_v64
 
 
 class Tests(unittest.TestCase):
     def test_export_import_replaces_carrier_before_seal_without_docker(self):
-        docker = Path('/usr/bin/docker')
+        docker = Path('/usr/bin/true')
         socket = 'unix:///run/docker.sock'
         with patch('ashlar_host.puppy_storage.capture_process') as capture:
             with self.assertRaisesRegex(ValueError, 'Pinned PuppyGraph'):
@@ -61,3 +61,17 @@ class Tests(unittest.TestCase):
             self.assertEqual([argv[1] for argv in seen], ['run', 'rm'])
             self.assertFalse(any(path.name.startswith('.v64-') for path in root.iterdir()))
             self.assertFalse(stat.S_ISLNK(database.lstat().st_mode))
+
+    def test_repository_digest_resolves_on_either_image_store(self):
+        manifest = 'sha256:0e0b1796ddc69744864db8709a5a908efeaaeeb4a3b37abb949e287842f72310'
+        config_id = 'sha256:' + 'c' * 64
+        self.assertTrue(explicit_image_reference(PUPPYGRAPH_IMAGE))
+        self.assertTrue(explicit_image_reference(manifest))
+        self.assertFalse(explicit_image_reference('puppygraph/puppygraph:1.13.0'))
+        self.assertEqual(cached_image_id([{'Id': manifest, 'RepoDigests': [PUPPYGRAPH_IMAGE]}], PUPPYGRAPH_IMAGE), manifest)
+        self.assertEqual(cached_image_id([{'Id': config_id, 'RepoDigests': [PUPPYGRAPH_IMAGE]}], PUPPYGRAPH_IMAGE), config_id)
+        self.assertEqual(cached_image_id([{'Id': manifest}], manifest), manifest)
+        with self.assertRaises(PermissionError):
+            cached_image_id([{'Id': config_id, 'RepoDigests': [PUPPYGRAPH_IMAGE]}], manifest)
+        with self.assertRaises(PermissionError):
+            cached_image_id([{'Id': config_id, 'RepoDigests': ['puppygraph/puppygraph:1.13.0']}], 'puppygraph/puppygraph:1.13.0')

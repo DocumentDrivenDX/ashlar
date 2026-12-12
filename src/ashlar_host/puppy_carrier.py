@@ -14,6 +14,7 @@ from .puppy_release_document import load_graph_release as load_release
 from ashlar.graph_release import release_columns as columns
 from .lifecycle import finish
 from .puppy_release_cli import directory_identity, retain
+from .puppy_storage import PUPPYGRAPH_IMAGE
 from ashlar.graph_release import GraphRelease
 
 
@@ -105,9 +106,10 @@ def _prepare_carrier(payload, trusted_sha256, output, value, *, policy, context,
     except BaseException as error: primary = error
     finish(primary, [lambda: connection.execute("ROLLBACK") if not committed else None, connection.close])
     if directory_identity(output) != identity: raise ValueError('Original carrier directory replaced')
+    rewritten = None
     if storage_rewrite is not None:
         if not callable(storage_rewrite): raise ValueError('Explicit carrier storage rewrite required')
-        storage_rewrite(database)
+        rewritten = storage_rewrite(database)
         if directory_identity(output) != identity: raise ValueError('Original carrier directory replaced')
     fd = os.open(database, os.O_RDONLY | os.O_NOFOLLOW)
     primary = None
@@ -136,5 +138,8 @@ def _prepare_carrier(payload, trusted_sha256, output, value, *, policy, context,
         'database_sha256': hashlib.sha256(raw).hexdigest(), 'database_bytes': len(raw),
         'model_sha256': hashlib.sha256(model_bytes).hexdigest(), 'database_name': database.name,
         'duckdb_version': duckdb.__version__, 'qualification': 'Single exact local export only; no native activation/query or catalog authority.'}
+    if rewritten == PUPPYGRAPH_IMAGE:
+        receipt['storage_version'] = 64
+        receipt['storage_image'] = rewritten
     admit()
     return receipt

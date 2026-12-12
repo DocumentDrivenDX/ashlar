@@ -16,10 +16,17 @@ running Spark or Truss instance.
 
 Save the following configuration with mode `0600` under an owned parent with mode
 `0700`, replacing every placeholder.
-Use absolute paths, the pinned PuppyGraph 1.13.0 image digest below, available loopback
+Use absolute paths, the pinned PuppyGraph 1.13.0 image reference below, available loopback
 ports and a fresh output directory under an owned parent with mode `0700`.
-Any other digest is refused. The command rewrites `scenarios.duckdb` to storage
-version 64 with that image's DuckDB before sealing the receipt.
+Pull that image once. The command passes `--pull=never` and refuses any other reference.
+
+```sh
+docker pull puppygraph/puppygraph@sha256:0e0b1796ddc69744864db8709a5a908efeaaeeb4a3b37abb949e287842f72310
+```
+
+The command rewrites `scenarios.duckdb` to storage version 64 with that image's
+DuckDB before sealing the receipt. The receipt then records storage version 64
+and this image reference.
 
 ```json
 {
@@ -61,7 +68,7 @@ version 64 with that image's DuckDB before sealing the receipt.
   "runtime": {
     "docker": "/absolute/path/to/docker",
     "docker_host": "unix:///absolute/path/to/docker.sock",
-    "image": "sha256:0e0b1796ddc69744864db8709a5a908efeaaeeb4a3b37abb949e287842f72310",
+    "image": "puppygraph/puppygraph@sha256:0e0b1796ddc69744864db8709a5a908efeaaeeb4a3b37abb949e287842f72310",
     "name": "ashlar-original-scenarios",
     "protocol": "Cypher",
     "http_port": 18081,

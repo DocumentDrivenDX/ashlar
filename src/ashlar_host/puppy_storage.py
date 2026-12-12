@@ -10,6 +10,7 @@ carrier.duckdb. Other DuckDB writers stay on the host 2.0.0 file.
 """
 from pathlib import Path
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -17,8 +18,39 @@ from .process_capture import capture_process
 
 # PuppyGraph 1.23.1 failed the archaeology evidence-links Cypher witness.
 # Both Developer images bundle DuckDB 1.0.0, so this rewrite is the same.
+# Repository plus manifest digest. A bare manifest digest is the image ID only
+# when the containerd image store is enabled. A classic store uses the config
+# digest as the ID. Either store resolves this reference through RepoDigests.
 PUPPYGRAPH_IMAGE_VERSION = '1.13.0'
-PUPPYGRAPH_IMAGE = 'sha256:0e0b1796ddc69744864db8709a5a908efeaaeeb4a3b37abb949e287842f72310'
+PUPPYGRAPH_IMAGE = 'puppygraph/puppygraph@sha256:0e0b1796ddc69744864db8709a5a908efeaaeeb4a3b37abb949e287842f72310'
+
+
+def explicit_image_reference(value):
+    """Bare image ID, or the one pinned repository@digest. Tags are refused."""
+    if type(value) is not str:
+        return False
+    if value == PUPPYGRAPH_IMAGE:
+        return True
+    return re.fullmatch('sha256:[0-9a-f]{64}', value) is not None
+
+
+def cached_image_id(inspected, requested):
+    """Return the image ID for a bare ID or the pinned repository@digest.
+
+    The caller compares the running container's Image field to this ID.
+    """
+    if type(inspected) is not list or len(inspected) != 1 or type(inspected[0]) is not dict:
+        raise PermissionError('Existing exact cached image required')
+    row = inspected[0]
+    image_id = row.get('Id')
+    if type(image_id) is not str or re.fullmatch('sha256:[0-9a-f]{64}', image_id) is None:
+        raise PermissionError('Existing exact cached image required')
+    if requested == image_id:
+        return image_id
+    digests = row.get('RepoDigests')
+    if requested == PUPPYGRAPH_IMAGE and type(digests) is list and requested in digests:
+        return image_id
+    raise PermissionError('Existing exact cached image required')
 
 
 def _quote(value):
@@ -95,5 +127,6 @@ def rewrite_duckdb_storage_v64(database, *, docker, docker_host, image):
                 or produced_info.st_uid != os.getuid() or not 0 < produced_info.st_size <= 32 * 1024 * 1024):
             raise ValueError('Imported storage-version carrier required')
         os.replace(produced, database)
+        return PUPPYGRAPH_IMAGE
     finally:
         shutil.rmtree(work)

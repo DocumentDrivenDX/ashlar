@@ -14,6 +14,7 @@ from .finite_dataset import FinitePackSource
 from .local_graph_export import LocalGraphExportUse
 from .lifecycle import finish,owned_context
 from .puppy_finite_pack import project_finite_pack_strings,PuppyFinitePackConfiguration
+from .puppy_storage import cached_image_id, explicit_image_reference
 from .truss_preparation import json_bytes
 
 class FiniteExportPreparationPolicy:
@@ -53,7 +54,7 @@ class PuppyFiniteLoopbackConfig:
     deadline_seconds:int=120
     def __post_init__(self):
         if type(self.docker)is not type(Path('/'))or not self.docker.is_absolute()or type(self.prepared)is not type(Path('/'))or self.prepared.resolve()!=self.prepared or not self.prepared.is_dir():raise ValueError('Explicit existing Docker and prepared paths required')
-        if type(self.docker_host)is not str or not self.docker_host.startswith('unix://')or type(self.image)is not str or not re.fullmatch('sha256:[0-9a-f]{64}',self.image)or type(self.name)is not str or not re.fullmatch('ashlar-[a-z0-9-]{1,80}',self.name):raise ValueError('Explicit local Docker socket/cached image/owned name required')
+        if type(self.docker_host)is not str or not self.docker_host.startswith('unix://')or not explicit_image_reference(self.image)or type(self.name)is not str or not re.fullmatch('ashlar-[a-z0-9-]{1,80}',self.name):raise ValueError('Explicit local Docker socket/cached image/owned name required')
         if any(type(v)is not str or not v or len(v)>256 or '\n'in v or '\r'in v for v in (self.username,self.password)):raise ValueError('Explicit local credentials required')
         if any(type(p)is not int or not 1024<=p<=65535 for p in (self.http_port,self.bolt_port))or self.http_port==self.bolt_port or type(self.deadline_seconds)is not int or not 1<=self.deadline_seconds<=180:raise ValueError('Explicit finite distinct loopback ports required')
 
@@ -106,7 +107,8 @@ class PuppyLocalRuntime:
             raise PermissionError('Original scenario invocation label differs')
         expected={'8081/tcp':self.config.http_port,'7687/tcp':self.config.bolt_port}
         if type(self.config)is PuppyGremlinLoopbackConfig:expected['8182/tcp']=self.config.gremlin_port
-        if row['Id']!=self.container_id or row['Image']!=self.config.image or row['Name']!='/'+self.config.name or not row['State']['Running']or host['NanoCpus']!=2000000000 or host['Memory']!=3*1024**3:raise PermissionError('Actual owned image/resources/status differ')
+        resolved=getattr(self,'_resolved_image_id',self.config.image)
+        if row['Id']!=self.container_id or row['Image']!=resolved or row['Name']!='/'+self.config.name or not row['State']['Running']or host['NanoCpus']!=2000000000 or host['Memory']!=3*1024**3:raise PermissionError('Actual owned image/resources/status differ')
         selected=[m for m in mounts if m['Destination']=='/tmp/'+self.database.name]
         if len(selected)!=1 or selected[0]['Source']!=str(self.database)or selected[0]['RW']is not False:raise PermissionError('Original read-only carrier mount differs')
         for key,port in expected.items():
@@ -248,7 +250,7 @@ def open_puppy_finite_local(config,case,*,source,export,failure_observer=None):
     owner.opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect())
     try:
         image=json.loads(owner._docker(['image','inspect',config.image]))
-        if len(image)!=1 or image[0]['Id']!=config.image:raise PermissionError('Existing exact cached image required')
+        owner._resolved_image_id=cached_image_id(image,config.image)
         owner.stage='container-create'
         raw=owner._docker(owner._create_arguments())
         identifier=raw.decode().strip()
@@ -393,7 +395,7 @@ def open_puppy_export_local(config,*,export,receipt,failure_observer=None):
     try:
         ImmutableExportPreparationPolicy.renew(owner)
         image=json.loads(owner._docker(['image','inspect',config.image]))
-        if len(image)!=1 or image[0]['Id']!=config.image:raise PermissionError('Existing exact cached image required')
+        owner._resolved_image_id=cached_image_id(image,config.image)
         owner._record('image',json_bytes(image,1048576));owner.stage='container-create'
         identifier=owner._docker(owner._create_arguments()).decode().strip()
         if not re.fullmatch('[0-9a-f]{64}',identifier):raise ValueError('Complete actual container ID required')
@@ -673,7 +675,7 @@ def open_puppy_scenario_local(config,*,pack_bytes,sources,exports,preparation,na
         try:
             owner.renew()
             image=json.loads(owner._docker(['image','inspect',config.image]))
-            if len(image)!=1 or image[0]['Id']!=config.image:raise PermissionError('Existing exact cached image required')
+            owner._resolved_image_id=cached_image_id(image,config.image)
             identifier=owner._docker(owner._create_arguments()).decode().strip()
             if not re.fullmatch('[0-9a-f]{64}',identifier):raise ValueError('Owned original container ID required')
             owner._container_id=identifier

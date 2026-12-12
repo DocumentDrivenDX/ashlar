@@ -82,10 +82,10 @@ keys do not close those gaps.
   independent of Fabric, and scalar table mappings for PuppyGraph, GraphFrames
   and bounded Microsoft Fabric Graph projections. Each mapping must identify
   target restrictions, omitted meaning and native execution evidence.
-  A local PuppyGraph 1.13.0 container proves the PuppyGraph scalar mapping and
+  A local PuppyGraph 1.13.0 container exercises the PuppyGraph scalar mapping and
   native Cypher/Gremlin execution for the finite immutable export and the
   original seventeen archaeology and ecology scenarios, including an isolated
-  node and parallel edges. It does not prove native Databricks singleton lookup
+  node and parallel edges. That exercise is outside CI. It does not prove native Databricks singleton lookup
   independent of Fabric, GraphFrames mapping evidence, or a bounded Fabric Graph
   projection. Those SCHEMA-09 targets still need their own Databricks or Fabric runs.
 
