@@ -1,266 +1,483 @@
 {
-  "profile": "ashlar-synthetic/0.1",
+  "profile": "ashlar-whole-entity/0.1",
+  "tableProfile": "ashlar-delta/0.3",
+  "transactionProfile": "ashlar-jsonl-transactions/0.1",
   "contracts": [
     "CONTRACT-001",
-    "CONTRACT-002"
+    "CONTRACT-002",
+    "CONTRACT-003",
+    "CONTRACT-004"
   ],
-  "status": "draft-unexecuted",
-  "supportedRevisions": [
-    "r1"
-  ],
+  "sourceFixture": "examples/end-to-end/graph-source.jsonl",
+  "supportedRevisions": {
+    "whole-fixture": [
+      "fixture-schema-1"
+    ],
+    "source-a": [
+      "rev-a-1"
+    ],
+    "source-b": [
+      "rev-b-1"
+    ]
+  },
+  "typeCatalog": {
+    "objectTypes": {
+      "1": "TypeA",
+      "2": "TypeB",
+      "3": "TypeC"
+    },
+    "relationshipTypes": {
+      "2": "Link",
+      "11": "AB",
+      "12": "BC",
+      "13": "BA"
+    },
+    "properties": {
+      "23": "label_or_group",
+      "24": "optional_note"
+    }
+  },
   "publications": {
+    "native-1": {
+      "publication_id": "native-1",
+      "profile_version": "ashlar-delta/0.3",
+      "recorded_at": "1791478800000000",
+      "schema_revisions": {
+        "whole-fixture": "fixture-schema-1"
+      },
+      "source_progress": {
+        "native-feed": {
+          "epoch": "epoch-1",
+          "cursor": "1775"
+        }
+      },
+      "object_current": [
+        {
+          "source_system": "whole-fixture",
+          "type_id": 1,
+          "id": 1,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"first\"}",
+          "retained_json": "{}",
+          "logical_key_json": "[]",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "object-1-1"
+        },
+        {
+          "source_system": "whole-fixture",
+          "type_id": 1,
+          "id": 2,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"second\"}",
+          "retained_json": "{}",
+          "logical_key_json": "[]",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "object-2-1"
+        },
+        {
+          "source_system": "whole-fixture",
+          "type_id": 1,
+          "id": 3,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"isolated\"}",
+          "retained_json": "{}",
+          "logical_key_json": "[]",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "object-3-1"
+        }
+      ],
+      "edge_current": [
+        {
+          "source_system": "whole-fixture",
+          "rel_type_id": 2,
+          "id": 1,
+          "source_type": 1,
+          "source_id": 1,
+          "target_type": 1,
+          "target_id": 2,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{}",
+          "retained_json": "{}",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "edge-1-1"
+        },
+        {
+          "source_system": "whole-fixture",
+          "rel_type_id": 2,
+          "id": 2,
+          "source_type": 1,
+          "source_id": 1,
+          "target_type": 1,
+          "target_id": 2,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{}",
+          "retained_json": "{}",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "edge-2-1"
+        }
+      ],
+      "tombstone": [],
+      "whole_source_history": [
+        "object-1-1",
+        "object-2-1",
+        "object-3-1",
+        "edge-1-1",
+        "edge-2-1"
+      ]
+    },
+    "native-2": {
+      "publication_id": "native-2",
+      "profile_version": "ashlar-delta/0.3",
+      "recorded_at": "1791478800000000",
+      "schema_revisions": {
+        "whole-fixture": "fixture-schema-1"
+      },
+      "source_progress": {
+        "native-feed": {
+          "epoch": "epoch-1",
+          "cursor": "3294"
+        }
+      },
+      "object_current": [
+        {
+          "source_system": "whole-fixture",
+          "type_id": 1,
+          "id": 1,
+          "entity_version": 2,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"updated\",\"24\":null}",
+          "retained_json": "{\"future\":18446744073709551615}",
+          "logical_key_json": "[]",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "object-1-2"
+        },
+        {
+          "source_system": "whole-fixture",
+          "type_id": 1,
+          "id": 3,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"isolated\"}",
+          "retained_json": "{}",
+          "logical_key_json": "[]",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "object-3-1"
+        }
+      ],
+      "edge_current": [],
+      "tombstone": [
+        {
+          "source_system": "whole-fixture",
+          "entity_kind": "edge",
+          "type_id": 2,
+          "id": 1,
+          "entity_version": 2,
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "edge-1-2"
+        },
+        {
+          "source_system": "whole-fixture",
+          "entity_kind": "edge",
+          "type_id": 2,
+          "id": 2,
+          "entity_version": 2,
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "edge-2-2"
+        },
+        {
+          "source_system": "whole-fixture",
+          "entity_kind": "object",
+          "type_id": 1,
+          "id": 2,
+          "entity_version": 2,
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "object-2-2"
+        }
+      ],
+      "whole_source_history": [
+        "object-1-1",
+        "object-2-1",
+        "object-3-1",
+        "edge-1-1",
+        "edge-2-1",
+        "object-1-2",
+        "edge-2-2",
+        "edge-1-2",
+        "object-2-2"
+      ]
+    },
     "graph": {
-      "id": "graph1",
-      "recordedAt": "2026-10-05T12:00:00Z",
-      "progress": [
+      "publication_id": "native-graph-1",
+      "profile_version": "ashlar-delta/0.3",
+      "recorded_at": "1791478800000000",
+      "schema_revisions": {
+        "whole-fixture": "fixture-schema-1"
+      },
+      "source_progress": {
+        "native-feed": {
+          "epoch": "epoch-1",
+          "position": "2"
+        }
+      },
+      "object_current": [
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 2
+          "source_system": "whole-fixture",
+          "type_id": 1,
+          "id": 1,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"alpha\"}",
+          "retained_json": "{}",
+          "logical_key_json": "[]",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "graph-a1-1"
+        },
+        {
+          "source_system": "whole-fixture",
+          "type_id": 1,
+          "id": 3,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"alpha\"}",
+          "retained_json": "{}",
+          "logical_key_json": "[]",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "graph-a0-1"
+        },
+        {
+          "source_system": "whole-fixture",
+          "type_id": 2,
+          "id": 1,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"bridge\"}",
+          "retained_json": "{}",
+          "logical_key_json": "[]",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "graph-b1-1"
+        },
+        {
+          "source_system": "whole-fixture",
+          "type_id": 3,
+          "id": 1,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"x\"}",
+          "retained_json": "{}",
+          "logical_key_json": "[]",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "graph-c1-1"
+        },
+        {
+          "source_system": "whole-fixture",
+          "type_id": 3,
+          "id": 2,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"y\"}",
+          "retained_json": "{}",
+          "logical_key_json": "[]",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "graph-c2-1"
         }
       ],
-      "current": [
+      "edge_current": [
         {
-          "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A0"
-          },
-          "version": 1,
-          "value": {
-            "properties": {
-              "group": "alpha"
-            }
-          }
+          "source_system": "whole-fixture",
+          "rel_type_id": 11,
+          "id": 1,
+          "source_type": 1,
+          "source_id": 1,
+          "target_type": 2,
+          "target_id": 1,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{}",
+          "retained_json": "{}",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "graph-e1-1"
         },
         {
-          "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
-          },
-          "version": 1,
-          "value": {
-            "properties": {
-              "group": "alpha"
-            }
-          }
+          "source_system": "whole-fixture",
+          "rel_type_id": 11,
+          "id": 2,
+          "source_type": 1,
+          "source_id": 1,
+          "target_type": 2,
+          "target_id": 1,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{}",
+          "retained_json": "{}",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "graph-e2-1"
         },
         {
-          "identity": {
-            "kind": "node",
-            "type": "TypeB",
-            "key": "B1"
-          },
-          "version": 1,
-          "value": {
-            "properties": {
-              "group": "bridge"
-            }
-          }
+          "source_system": "whole-fixture",
+          "rel_type_id": 12,
+          "id": 3,
+          "source_type": 2,
+          "source_id": 1,
+          "target_type": 3,
+          "target_id": 1,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{}",
+          "retained_json": "{}",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "graph-e3-1"
         },
         {
-          "identity": {
-            "kind": "node",
-            "type": "TypeC",
-            "key": "C1"
-          },
-          "version": 1,
-          "value": {
-            "properties": {
-              "group": "x"
-            }
-          }
+          "source_system": "whole-fixture",
+          "rel_type_id": 12,
+          "id": 4,
+          "source_type": 2,
+          "source_id": 1,
+          "target_type": 3,
+          "target_id": 2,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{}",
+          "retained_json": "{}",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "graph-e4-1"
         },
         {
-          "identity": {
-            "kind": "node",
-            "type": "TypeC",
-            "key": "C2"
-          },
-          "version": 1,
-          "value": {
-            "properties": {
-              "group": "y"
-            }
-          }
-        },
-        {
-          "identity": {
-            "kind": "edge",
-            "type": "AB",
-            "key": "E1"
-          },
-          "version": 1,
-          "value": {
-            "source": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "target": {
-              "kind": "node",
-              "type": "TypeB",
-              "key": "B1"
-            },
-            "properties": {}
-          }
-        },
-        {
-          "identity": {
-            "kind": "edge",
-            "type": "AB",
-            "key": "E2"
-          },
-          "version": 1,
-          "value": {
-            "source": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "target": {
-              "kind": "node",
-              "type": "TypeB",
-              "key": "B1"
-            },
-            "properties": {}
-          }
-        },
-        {
-          "identity": {
-            "kind": "edge",
-            "type": "BC",
-            "key": "E3"
-          },
-          "version": 1,
-          "value": {
-            "source": {
-              "kind": "node",
-              "type": "TypeB",
-              "key": "B1"
-            },
-            "target": {
-              "kind": "node",
-              "type": "TypeC",
-              "key": "C1"
-            },
-            "properties": {}
-          }
-        },
-        {
-          "identity": {
-            "kind": "edge",
-            "type": "BC",
-            "key": "E4"
-          },
-          "version": 1,
-          "value": {
-            "source": {
-              "kind": "node",
-              "type": "TypeB",
-              "key": "B1"
-            },
-            "target": {
-              "kind": "node",
-              "type": "TypeC",
-              "key": "C2"
-            },
-            "properties": {}
-          }
-        },
-        {
-          "identity": {
-            "kind": "edge",
-            "type": "BA",
-            "key": "E5"
-          },
-          "version": 1,
-          "value": {
-            "source": {
-              "kind": "node",
-              "type": "TypeB",
-              "key": "B1"
-            },
-            "target": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "properties": {}
-          }
+          "source_system": "whole-fixture",
+          "rel_type_id": 13,
+          "id": 5,
+          "source_type": 2,
+          "source_id": 1,
+          "target_type": 1,
+          "target_id": 1,
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{}",
+          "retained_json": "{}",
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "graph-e5-1"
         }
       ],
-      "history": [],
-      "tombstones": []
+      "tombstone": [],
+      "whole_source_history": [
+        "graph-a1-1",
+        "graph-a0-1",
+        "graph-b1-1",
+        "graph-c1-1",
+        "graph-c2-1",
+        "graph-e1-1",
+        "graph-e2-1",
+        "graph-e3-1",
+        "graph-e4-1",
+        "graph-e5-1"
+      ]
     },
     "history": {
-      "id": "pub3",
-      "recordedAt": "2026-10-05T12:00:00Z",
-      "progress": [
+      "publication_id": "native-history-3",
+      "profile_version": "ashlar-delta/0.3",
+      "recorded_at": "1791478800000000",
+      "schema_revisions": {
+        "whole-fixture": "fixture-schema-1"
+      },
+      "source_progress": {
+        "native-feed": {
+          "epoch": "epoch-1",
+          "position": "3"
+        }
+      },
+      "object_current": [],
+      "edge_current": [],
+      "tombstone": [
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 3
+          "source_system": "whole-fixture",
+          "entity_kind": "object",
+          "type_id": 1,
+          "id": 1,
+          "entity_version": 3,
+          "source_feed": "native-feed",
+          "source_epoch": "epoch-1",
+          "source_delivery_id": "hist-1-3"
         }
       ],
-      "current": [],
-      "history": [
+      "whole_source_history": [
         {
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "position": "1",
+          "delivery_id": "hist-1-1",
+          "operation": "create",
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           },
-          "version": 1,
-          "op": "replace",
-          "value": {
-            "properties": {
-              "label": "old"
-            }
-          },
-          "feed": "S",
-          "epoch": "e",
-          "position": 1
+          "entity_version": 1,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"old\"}",
+          "retained_json": "{}",
+          "endpoints": null
         },
         {
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "position": "2",
+          "delivery_id": "hist-1-2",
+          "operation": "replace",
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           },
-          "version": 2,
-          "op": "replace",
-          "value": {
-            "properties": {
-              "label": "new"
-            }
-          },
-          "feed": "S",
-          "epoch": "e",
-          "position": 2
+          "entity_version": 2,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"new\"}",
+          "retained_json": "{}",
+          "endpoints": null
         },
         {
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "position": "3",
+          "delivery_id": "hist-1-3",
+          "operation": "delete",
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           },
-          "version": 3,
-          "op": "delete",
-          "feed": "S",
-          "epoch": "e",
-          "position": 3
-        }
-      ],
-      "tombstones": [
-        {
-          "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
-          },
-          "version": 3
+          "entity_version": 3,
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"new\"}",
+          "retained_json": "{}",
+          "endpoints": null
         }
       ]
     }
@@ -269,1987 +486,932 @@
     {
       "id": "PUB-replay",
       "covers": [
-        "US-004-AC1"
+        "US-004-AC1",
+        "PUB-01"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 0
-          }
-        ],
-        "current": [],
-        "history": [],
-        "tombstones": []
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_replay_and_idempotence",
+      "initialPublication": null,
       "actions": [
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 1,
-          "previous": 0,
-          "revision": "r1",
-          "changes": [
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "replay-1",
+          "events": [
             {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              }
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "replay-1-1",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "1",
+              "operation": "create",
+              "props_json": "{\"23\":\"old\"}",
+              "retained_json": "{}"
             }
           ]
         },
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 2,
-          "previous": 1,
-          "revision": "r1",
-          "changes": [
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "replay-2",
+          "events": [
             {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              }
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "replay-1-2",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "2",
+              "operation": "replace",
+              "props_json": "{\"23\":\"new\"}",
+              "retained_json": "{}"
             }
           ]
         },
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 1,
-          "previous": 0,
-          "revision": "r1",
-          "changes": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              }
-            }
-          ]
+          "action": "replay",
+          "batch_id": "replay-1"
         },
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 2,
-          "previous": 1,
-          "revision": "r1",
-          "changes": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              }
-            }
-          ]
+          "action": "replay",
+          "batch_id": "replay-2"
         }
       ],
       "expected": {
+        "outcome": "idempotent_noop",
+        "replayStatements": 0,
         "state": {
-          "progress": [
+          "object_current": [
             {
-              "feed": "S",
-              "epoch": "e",
-              "position": 2
+              "source_system": "whole-fixture",
+              "type_id": 1,
+              "id": 1,
+              "entity_version": 2,
+              "schema_revision": "fixture-schema-1",
+              "props_json": "{\"23\":\"new\"}",
+              "retained_json": "{}",
+              "logical_key_json": "[]",
+              "source_feed": "native-feed",
+              "source_epoch": "epoch-1",
+              "source_delivery_id": "replay-1-2"
             }
           ],
-          "current": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              }
-            }
-          ],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 2
-            }
-          ],
-          "tombstones": []
-        },
-        "status": "duplicate"
+          "edge_current": [],
+          "tombstone": [],
+          "whole_source_history": [
+            "replay-1-1",
+            "replay-1-2"
+          ]
+        }
       }
     },
     {
       "id": "PUB-stale",
       "covers": [
-        "US-004-AC2"
+        "US-004-AC2",
+        "PUB-02"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
-          }
-        ],
-        "current": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 2,
-            "value": {
-              "properties": {
-                "label": "new"
-              }
-            }
-          }
-        ],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          },
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 2,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "new"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
-          }
-        ],
-        "tombstones": []
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "initialPublication": "native-2",
       "actions": [
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 3,
-          "previous": 2,
-          "revision": "r1",
-          "changes": [
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "refused-stale",
+          "events": [
             {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              }
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "stale",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "0",
+              "operation": "replace",
+              "props_json": "{\"23\":\"first\"}",
+              "retained_json": "{}"
             }
           ]
         }
       ],
       "expected": {
-        "state": {
-          "progress": [
-            {
-              "feed": "S",
-              "epoch": "e",
-              "position": 3
-            }
-          ],
-          "current": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              }
-            }
-          ],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 2
-            }
-          ],
-          "tombstones": []
+        "outcome": "refused",
+        "error": {
+          "exception": "ApplyError",
+          "match": "Stale or conflicting entity version",
+          "code": "STALE_VERSION"
         },
-        "status": "accepted"
+        "progressUnchanged": true,
+        "stateMatchesPublication": "native-2"
       }
     },
     {
       "id": "PUB-version-conflict",
       "covers": [
-        "US-004-AC2"
+        "US-004-AC2",
+        "PUB-02"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
-          }
-        ],
-        "current": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 2,
-            "value": {
-              "properties": {
-                "label": "new"
-              }
-            }
-          }
-        ],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          },
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 2,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "new"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
-          }
-        ],
-        "tombstones": []
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "initialPublication": "native-2",
       "actions": [
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 3,
-          "previous": 2,
-          "revision": "r1",
-          "changes": [
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "refused-version-conflict",
+          "events": [
             {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "conflict"
-                }
-              }
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "conflict",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "2",
+              "operation": "replace",
+              "props_json": "{\"23\":\"conflict\"}",
+              "retained_json": "{}"
             }
           ]
         }
       ],
       "expected": {
-        "state": {
-          "progress": [
-            {
-              "feed": "S",
-              "epoch": "e",
-              "position": 2
-            }
-          ],
-          "current": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              }
-            }
-          ],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 2
-            }
-          ],
-          "tombstones": []
+        "outcome": "refused",
+        "error": {
+          "exception": "ApplyError",
+          "match": "Entity version has a different original delivery",
+          "code": "VERSION_CONFLICT"
         },
-        "status": "blocked",
-        "code": "VERSION_CONFLICT"
+        "progressUnchanged": true,
+        "stateMatchesPublication": "native-2"
+      }
+    },
+    {
+      "id": "PUB-delivery-conflict",
+      "covers": [
+        "US-004-AC1",
+        "US-004-AC2",
+        "PUB-01",
+        "PUB-02"
+      ],
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "initialPublication": "native-2",
+      "actions": [
+        {
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "refused-delivery-conflict",
+          "events": [
+            {
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "object-1-1",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "1",
+              "operation": "create",
+              "props_json": "{\"23\":\"changed\"}",
+              "retained_json": "{}"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "refused",
+        "error": {
+          "exception": "ApplyError",
+          "match": "Source delivery conflict",
+          "code": "DELIVERY_CONFLICT"
+        },
+        "progressUnchanged": true,
+        "stateMatchesPublication": "native-2"
+      }
+    },
+    {
+      "id": "PUB-replace-absent",
+      "covers": [
+        "PUB-02",
+        "PUB-05"
+      ],
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "initialPublication": "native-2",
+      "actions": [
+        {
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "refused-replace-absent",
+          "events": [
+            {
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "absent",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "99",
+              "entity_version": "1",
+              "operation": "replace",
+              "props_json": "{\"23\":\"first\"}",
+              "retained_json": "{}"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "refused",
+        "error": {
+          "exception": "ApplyError",
+          "match": "Replace requires a live entity",
+          "code": "REPLACE_ABSENT"
+        },
+        "progressUnchanged": true,
+        "stateMatchesPublication": "native-2"
+      }
+    },
+    {
+      "id": "PUB-delete-carrier",
+      "covers": [
+        "US-004-AC3",
+        "PUB-03"
+      ],
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "initialPublication": "native-2",
+      "actions": [
+        {
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "refused-delete-carrier",
+          "events": [
+            {
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "delete-carrier",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "3",
+              "operation": "delete",
+              "props_json": "{\"23\":\"first\"}",
+              "retained_json": "{}"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "refused",
+        "error": {
+          "exception": "ApplyError",
+          "match": "Delete carrier differs from exact prior state",
+          "code": "DELETE_CARRIER_MISMATCH"
+        },
+        "progressUnchanged": true,
+        "stateMatchesPublication": "native-2"
       }
     },
     {
       "id": "PUB-delete-replay",
       "covers": [
-        "US-004-AC3"
+        "US-004-AC3",
+        "PUB-03"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
-          }
-        ],
-        "current": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 2,
-            "value": {
-              "properties": {
-                "label": "new"
-              }
-            }
-          }
-        ],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          },
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 2,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "new"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
-          }
-        ],
-        "tombstones": []
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "initialPublication": "native-2",
       "actions": [
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 3,
-          "previous": 2,
-          "revision": "r1",
-          "changes": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 3,
-              "op": "delete"
-            }
-          ]
+          "action": "replay",
+          "batch_id": "graph-1"
         },
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 4,
-          "previous": 3,
-          "revision": "r1",
-          "changes": [
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "refused-late-after-delete",
+          "events": [
             {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              }
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "late-after-delete",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "2",
+              "entity_version": "0",
+              "operation": "replace",
+              "props_json": "{\"23\":\"second\"}",
+              "retained_json": "{}"
             }
           ]
         }
       ],
       "expected": {
-        "state": {
-          "progress": [
-            {
-              "feed": "S",
-              "epoch": "e",
-              "position": 4
-            }
-          ],
-          "current": [],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 2
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 3,
-              "op": "delete",
-              "feed": "S",
-              "epoch": "e",
-              "position": 3
-            }
-          ],
-          "tombstones": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 3
-            }
-          ]
+        "outcome": "refused",
+        "replayStatements": 0,
+        "error": {
+          "exception": "ApplyError",
+          "match": "Stale or conflicting entity version",
+          "code": "STALE_VERSION"
         },
-        "status": "accepted"
+        "progressUnchanged": true,
+        "stateMatchesPublication": "native-2"
       }
     },
     {
       "id": "PUB-bootstrap-stale",
       "covers": [
-        "US-004-AC3"
+        "US-004-AC3",
+        "PUB-03"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 3
-          }
-        ],
-        "current": [],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          },
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 2,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "new"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
-          },
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 3,
-            "op": "delete",
-            "feed": "S",
-            "epoch": "e",
-            "position": 3
-          }
-        ],
-        "tombstones": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 3
-          }
-        ]
-      },
+      "status": "not built",
+      "missingFeature": "No bulk snapshot bootstrap or reconciliation API exists yet (CONTRACT-003 / PRD Q10); current publishers accept only contiguous feed batches against an initialized installation.",
+      "initialPublication": "history",
       "actions": [
         {
-          "operation": "bootstrap",
-          "state": {
-            "progress": [
+          "action": "bootstrap",
+          "snapshot": {
+            "source_progress": {
+              "native-feed": {
+                "epoch": "epoch-1",
+                "position": "1"
+              }
+            },
+            "object_current": [
               {
-                "feed": "S",
-                "epoch": "e",
-                "position": 1
+                "source_system": "whole-fixture",
+                "type_id": 1,
+                "id": 1,
+                "entity_version": 1,
+                "schema_revision": "fixture-schema-1",
+                "props_json": "{\"23\":\"old\"}",
+                "retained_json": "{}",
+                "logical_key_json": "[]",
+                "source_feed": "native-feed",
+                "source_epoch": "epoch-1",
+                "source_delivery_id": "hist-1-1"
               }
             ],
-            "current": [
-              {
-                "identity": {
-                  "kind": "node",
-                  "type": "TypeA",
-                  "key": "A1"
-                },
-                "version": 1,
-                "value": {
-                  "properties": {
-                    "label": "old"
-                  }
-                }
-              }
-            ],
-            "history": [
-              {
-                "identity": {
-                  "kind": "node",
-                  "type": "TypeA",
-                  "key": "A1"
-                },
-                "version": 1,
-                "op": "replace",
-                "value": {
-                  "properties": {
-                    "label": "old"
-                  }
-                },
-                "feed": "S",
-                "epoch": "e",
-                "position": 1
-              }
-            ],
-            "tombstones": []
+            "edge_current": [],
+            "tombstone": []
           }
         }
       ],
       "expected": {
-        "state": {
-          "progress": [
-            {
-              "feed": "S",
-              "epoch": "e",
-              "position": 3
-            }
-          ],
-          "current": [],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 2
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 3,
-              "op": "delete",
-              "feed": "S",
-              "epoch": "e",
-              "position": 3
-            }
-          ],
-          "tombstones": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 3
-            }
-          ]
+        "outcome": "refused",
+        "error": {
+          "code": "RECOVERY_REQUIRED"
         },
-        "status": "blocked",
-        "code": "RECOVERY_REQUIRED"
+        "progressUnchanged": true,
+        "stateMatchesPublication": "history"
       }
     },
     {
       "id": "PUB-recreation",
       "covers": [
-        "US-004-AC3"
+        "US-004-AC3",
+        "PUB-03"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 3
-          }
-        ],
-        "current": [],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          },
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 2,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "new"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
-          },
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 3,
-            "op": "delete",
-            "feed": "S",
-            "epoch": "e",
-            "position": 3
-          }
-        ],
-        "tombstones": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 3
-          }
-        ]
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "initialPublication": "native-2",
       "actions": [
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 4,
-          "previous": 3,
-          "revision": "r1",
-          "changes": [
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "refused-recreate",
+          "events": [
             {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 4,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "again"
-                }
-              }
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "recreate",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "2",
+              "entity_version": "3",
+              "operation": "create",
+              "props_json": "{\"23\":\"again\"}",
+              "retained_json": "{}"
             }
           ]
         }
       ],
       "expected": {
-        "state": {
-          "progress": [
-            {
-              "feed": "S",
-              "epoch": "e",
-              "position": 3
-            }
-          ],
-          "current": [],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 2
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 3,
-              "op": "delete",
-              "feed": "S",
-              "epoch": "e",
-              "position": 3
-            }
-          ],
-          "tombstones": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 3
-            }
-          ]
+        "outcome": "refused",
+        "error": {
+          "exception": "ApplyError",
+          "match": "Create cannot overwrite or resurrect an existing identity",
+          "code": "RECREATION_UNDECIDED"
         },
-        "status": "blocked",
-        "code": "RECREATION_UNDECIDED"
+        "progressUnchanged": true,
+        "stateMatchesPublication": "native-2"
       }
     },
     {
       "id": "PUB-revision",
       "covers": [
-        "US-004-AC4"
+        "US-004-AC4",
+        "PUB-04"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "current": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            }
-          }
-        ],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "tombstones": []
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "initialPublication": "native-2",
       "actions": [
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 2,
-          "previous": 1,
-          "revision": "r2",
-          "changes": [
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "refused-revision",
+          "events": [
             {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              }
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "unknown",
+              "delivery_id": "unsupported",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "3",
+              "operation": "replace",
+              "props_json": "{\"23\":\"next\"}",
+              "retained_json": "{}"
             }
           ]
         }
       ],
       "expected": {
-        "state": {
-          "progress": [
-            {
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "current": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              }
-            }
-          ],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "tombstones": []
+        "outcome": "refused",
+        "error": {
+          "exception": "PermissionError",
+          "match": "Unsupported fixture revision",
+          "code": "REVISION_UNSUPPORTED"
         },
-        "status": "blocked",
-        "code": "REVISION_UNSUPPORTED"
+        "progressUnchanged": true,
+        "stateMatchesPublication": "native-2"
       }
     },
     {
       "id": "PUB-interruption",
       "covers": [
-        "US-004-AC5"
+        "US-004-AC5",
+        "PUB-06"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "current": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            }
-          }
-        ],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "tombstones": []
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "initialPublication": "native-1",
       "actions": [
         {
-          "operation": "applyWithFailure",
-          "batch": {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2,
-            "previous": 1,
-            "revision": "r1",
-            "changes": [
-              {
-                "identity": {
-                  "kind": "node",
-                  "type": "TypeA",
-                  "key": "A1"
-                },
-                "version": 2,
-                "op": "replace",
-                "value": {
-                  "properties": {
-                    "label": "new"
-                  }
-                }
-              }
-            ]
-          },
-          "failAt": "beforeCommit"
+          "action": "interruptBeforeManifestCommit",
+          "batch_id": "graph-2",
+          "publication_id": "native-2"
         }
       ],
       "expected": {
-        "state": {
-          "progress": [
-            {
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "current": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              }
-            }
-          ],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "tombstones": []
+        "outcome": "refused",
+        "error": {
+          "exception": "ManifestError",
+          "match": "Publication admission incomplete",
+          "code": "PUBLICATION_INTERRUPTED"
         },
-        "status": "blocked",
-        "code": "PUBLICATION_INTERRUPTED"
+        "progressUnchanged": true,
+        "visiblePublication": "native-1",
+        "stateMatchesPublication": "native-1"
       }
     },
     {
       "id": "PUB-recovery",
       "covers": [
-        "US-004-AC5"
+        "US-004-AC5",
+        "PUB-01",
+        "PUB-06"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "current": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            }
-          }
-        ],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "tombstones": []
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_interrupted_publication_recovery",
+      "initialPublication": null,
       "actions": [
         {
-          "operation": "applyWithFailure",
-          "batch": {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2,
-            "previous": 1,
-            "revision": "r1",
-            "changes": [
-              {
-                "identity": {
-                  "kind": "node",
-                  "type": "TypeA",
-                  "key": "A1"
-                },
-                "version": 2,
-                "op": "replace",
-                "value": {
-                  "properties": {
-                    "label": "new"
-                  }
-                }
-              }
-            ]
-          },
-          "failAt": "beforeCommit"
-        },
-        {
-          "feed": "S",
-          "epoch": "e",
-          "position": 2,
-          "previous": 1,
-          "revision": "r1",
-          "changes": [
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "rec-1",
+          "events": [
             {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              }
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "rec-1-1",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "1",
+              "operation": "create",
+              "props_json": "{\"23\":\"old\"}",
+              "retained_json": "{}"
             }
           ]
+        },
+        {
+          "action": "interruptBeforeManifestCommit",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "rec-2",
+          "publication_id": "rec-pub-2",
+          "events": [
+            {
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "rec-1-2",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "2",
+              "operation": "replace",
+              "props_json": "{\"23\":\"new\"}",
+              "retained_json": "{}"
+            }
+          ]
+        },
+        {
+          "action": "recoverCommit",
+          "batch_id": "rec-2",
+          "publication_id": "rec-pub-2"
         }
       ],
       "expected": {
+        "outcome": "committed",
+        "applyCount": 1,
+        "recoverCommitCount": 1,
+        "acknowledgeCount": 1,
         "state": {
-          "progress": [
+          "object_current": [
             {
-              "feed": "S",
-              "epoch": "e",
-              "position": 2
+              "source_system": "whole-fixture",
+              "type_id": 1,
+              "id": 1,
+              "entity_version": 2,
+              "schema_revision": "fixture-schema-1",
+              "props_json": "{\"23\":\"new\"}",
+              "retained_json": "{}",
+              "logical_key_json": "[]",
+              "source_feed": "native-feed",
+              "source_epoch": "epoch-1",
+              "source_delivery_id": "rec-1-2"
             }
           ],
-          "current": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              }
-            }
-          ],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 2
-            }
-          ],
-          "tombstones": []
-        },
-        "status": "accepted"
+          "edge_current": [],
+          "tombstone": [],
+          "whole_source_history": [
+            "rec-1-1",
+            "rec-1-2"
+          ]
+        }
       }
     },
     {
       "id": "PUB-endpoint",
       "covers": [
-        "US-004-AC7"
+        "US-004-AC7",
+        "PUB-05"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "current": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            }
-          }
-        ],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "tombstones": []
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "initialPublication": "native-2",
       "actions": [
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 2,
-          "previous": 1,
-          "revision": "r1",
-          "changes": [
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "refused-dangling-endpoint",
+          "events": [
             {
-              "identity": {
-                "kind": "edge",
-                "type": "AB",
-                "key": "E1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "source": {
-                  "kind": "node",
-                  "type": "TypeA",
-                  "key": "A1"
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "dangling",
+              "entity_kind": "edge",
+              "type_id": "2",
+              "id": "99",
+              "entity_version": "1",
+              "operation": "create",
+              "props_json": "{}",
+              "retained_json": "{}",
+              "endpoints": [
+                {
+                  "type_id": "1",
+                  "id": "1"
                 },
-                "target": {
-                  "kind": "node",
-                  "type": "TypeB",
-                  "key": "B1"
-                },
-                "properties": {}
-              }
+                {
+                  "type_id": "1",
+                  "id": "99"
+                }
+              ]
             }
           ]
         }
       ],
       "expected": {
-        "state": {
-          "progress": [
-            {
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "current": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              }
-            }
-          ],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "tombstones": []
+        "outcome": "refused",
+        "error": {
+          "exception": "ApplyError",
+          "match": "Dangling typed endpoint at completed transaction",
+          "code": "ENDPOINT_INVALID"
         },
-        "status": "blocked",
-        "code": "ENDPOINT_INVALID"
+        "progressUnchanged": true,
+        "stateMatchesPublication": "native-2"
       }
     },
     {
       "id": "PUB-gap",
       "covers": [
-        "US-004-AC7"
+        "US-004-AC7",
+        "PUB-06"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "current": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            }
-          }
-        ],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "tombstones": []
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_source_gap_refused",
+      "initialPublication": null,
       "actions": [
         {
-          "feed": "S",
-          "epoch": "e",
-          "position": 3,
-          "previous": 2,
-          "revision": "r1",
-          "changes": [
+          "action": "batch",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "batch_id": "gap-1",
+          "events": [
             {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              }
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "gap-1-1",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "1",
+              "operation": "create",
+              "props_json": "{\"23\":\"first\"}",
+              "retained_json": "{}"
             }
           ]
+        },
+        {
+          "action": "gap",
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "skipped_batch": {
+            "batch_id": "gap-2",
+            "events": [
+              {
+                "kind": "event",
+                "source_profile": "ashlar-whole-entity/0.1",
+                "source_system": "whole-fixture",
+                "schema_revision": "fixture-schema-1",
+                "delivery_id": "gap-1-2",
+                "entity_kind": "object",
+                "type_id": "1",
+                "id": "1",
+                "entity_version": "2",
+                "operation": "replace",
+                "props_json": "{\"23\":\"skipped\"}",
+                "retained_json": "{}"
+              }
+            ]
+          },
+          "submitted_batch": {
+            "batch_id": "gap-3",
+            "events": [
+              {
+                "kind": "event",
+                "source_profile": "ashlar-whole-entity/0.1",
+                "source_system": "whole-fixture",
+                "schema_revision": "fixture-schema-1",
+                "delivery_id": "gap-1-3",
+                "entity_kind": "object",
+                "type_id": "1",
+                "id": "1",
+                "entity_version": "3",
+                "operation": "replace",
+                "props_json": "{\"23\":\"after-gap\"}",
+                "retained_json": "{}"
+              }
+            ]
+          }
         }
       ],
       "expected": {
-        "state": {
-          "progress": [
-            {
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "current": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              }
-            }
-          ],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "tombstones": []
+        "outcome": "refused",
+        "error": {
+          "exception": "RecoveryError",
+          "match": "Source recovery interval is mixed, reordered or incomplete",
+          "code": "FEED_GAP"
         },
-        "status": "blocked",
-        "code": "FEED_GAP"
+        "outboxError": {
+          "exception": "OutboxError",
+          "match": "Mixed, reordered or overlapping outbox page"
+        },
+        "progressUnchanged": true,
+        "state": {
+          "object_current": [
+            {
+              "source_system": "whole-fixture",
+              "type_id": 1,
+              "id": 1,
+              "entity_version": 1,
+              "schema_revision": "fixture-schema-1",
+              "props_json": "{\"23\":\"first\"}",
+              "retained_json": "{}",
+              "logical_key_json": "[]",
+              "source_feed": "native-feed",
+              "source_epoch": "epoch-1",
+              "source_delivery_id": "gap-1-1"
+            }
+          ],
+          "edge_current": [],
+          "tombstone": [],
+          "whole_source_history": [
+            "gap-1-1"
+          ]
+        }
       }
     },
     {
       "id": "PUB-authority",
       "covers": [
-        "US-004-AC7"
+        "US-004-AC7",
+        "PUB-05"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "current": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            }
-          }
-        ],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "tombstones": []
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "initialPublication": "native-2",
       "actions": [
         {
-          "feed": "T",
-          "epoch": "e",
-          "position": 1,
-          "previous": 0,
-          "revision": "r1",
-          "changes": [
+          "action": "batch",
+          "feed": "foreign-feed",
+          "epoch": "epoch-foreign",
+          "batch_id": "refused-authority",
+          "events": [
             {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 2,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "new"
-                }
-              }
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "whole-fixture",
+              "schema_revision": "fixture-schema-1",
+              "delivery_id": "foreign-claim",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "3",
+              "operation": "replace",
+              "props_json": "{\"23\":\"hijacked\"}",
+              "retained_json": "{}"
             }
           ]
         }
       ],
       "expected": {
-        "state": {
-          "progress": [
-            {
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "current": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              }
-            }
-          ],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "tombstones": []
+        "outcome": "refused",
+        "error": {
+          "exception": "PermissionError",
+          "match": "Source authority mismatch",
+          "code": "SOURCE_CONFLICT"
         },
-        "status": "blocked",
-        "code": "SOURCE_CONFLICT"
+        "progressUnchanged": true,
+        "stateMatchesPublication": "native-2"
       }
     },
     {
       "id": "PUB-independent-feeds",
       "covers": [
-        "US-004-AC8"
+        "US-004-AC8",
+        "PUB-07"
       ],
-      "initial": {
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "current": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            }
-          }
-        ],
-        "history": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "old"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 1
-          }
-        ],
-        "tombstones": []
-      },
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_two_independent_feeds",
+      "initialPublication": null,
       "actions": [
         {
-          "feed": "T",
-          "epoch": "e",
-          "position": 1,
-          "previous": 0,
-          "revision": "r1",
-          "changes": [
+          "action": "batch",
+          "feed": "feed-a",
+          "epoch": "epoch-a",
+          "batch_id": "feed-a-1",
+          "events": [
             {
-              "identity": {
-                "kind": "node",
-                "type": "TypeB",
-                "key": "B1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              }
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "source-a",
+              "schema_revision": "rev-a-1",
+              "delivery_id": "a-object-1-1",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "1",
+              "operation": "create",
+              "props_json": "{\"23\":\"from-a\"}",
+              "retained_json": "{}"
+            }
+          ]
+        },
+        {
+          "action": "batch",
+          "feed": "feed-b",
+          "epoch": "epoch-b",
+          "batch_id": "feed-b-1",
+          "events": [
+            {
+              "kind": "event",
+              "source_profile": "ashlar-whole-entity/0.1",
+              "source_system": "source-b",
+              "schema_revision": "rev-b-1",
+              "delivery_id": "b-object-1-1",
+              "entity_kind": "object",
+              "type_id": "1",
+              "id": "1",
+              "entity_version": "1",
+              "operation": "create",
+              "props_json": "{\"23\":\"from-b\"}",
+              "retained_json": "{}"
             }
           ]
         }
       ],
       "expected": {
-        "state": {
-          "progress": [
-            {
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            },
-            {
-              "feed": "T",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "current": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              }
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeB",
-                "key": "B1"
-              },
-              "version": 1,
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              }
-            }
-          ],
-          "history": [
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "S",
-              "epoch": "e",
-              "position": 1
-            },
-            {
-              "identity": {
-                "kind": "node",
-                "type": "TypeB",
-                "key": "B1"
-              },
-              "version": 1,
-              "op": "replace",
-              "value": {
-                "properties": {
-                  "label": "old"
-                }
-              },
-              "feed": "T",
-              "epoch": "e",
-              "position": 1
-            }
-          ],
-          "tombstones": []
+        "outcome": "committed",
+        "schema_revisions": {
+          "source-a": "rev-a-1",
+          "source-b": "rev-b-1"
         },
-        "status": "accepted"
+        "feeds": {
+          "feed-a": "epoch-a",
+          "feed-b": "epoch-b"
+        },
+        "state": {
+          "object_current": [
+            {
+              "source_system": "source-a",
+              "type_id": 1,
+              "id": 1,
+              "entity_version": 1,
+              "schema_revision": "rev-a-1",
+              "props_json": "{\"23\":\"from-a\"}",
+              "retained_json": "{}",
+              "logical_key_json": "[]",
+              "source_feed": "feed-a",
+              "source_epoch": "epoch-a",
+              "source_delivery_id": "a-object-1-1"
+            },
+            {
+              "source_system": "source-b",
+              "type_id": 1,
+              "id": 1,
+              "entity_version": 1,
+              "schema_revision": "rev-b-1",
+              "props_json": "{\"23\":\"from-b\"}",
+              "retained_json": "{}",
+              "logical_key_json": "[]",
+              "source_feed": "feed-b",
+              "source_epoch": "epoch-b",
+              "source_delivery_id": "b-object-1-1"
+            }
+          ],
+          "edge_current": [],
+          "tombstone": [],
+          "whole_source_history": [
+            "a-object-1-1",
+            "b-object-1-1"
+          ]
+        }
       }
     }
   ],
@@ -2257,25 +1419,30 @@
     {
       "id": "READ-two-hop",
       "covers": [
-        "US-003-AC1"
+        "US-003-AC1",
+        "QUERY-01",
+        "QUERY-02",
+        "QUERY-04"
       ],
+      "status": "not built",
+      "missingFeature": "No native consumer two-hop terminal-node traversal read over object_current/edge_current (Weft two-hop paths cover counts and root projections, not distinct terminal-node traversal rows).",
       "publication": "graph",
-      "setup": {},
       "request": {
         "operation": "traverse",
         "args": {
           "start": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           },
           "steps": [
             {
-              "edgeType": "AB",
+              "rel_type_id": 11,
               "direction": "out"
             },
             {
-              "edgeType": "BC",
+              "rel_type_id": 12,
               "direction": "out"
             }
           ],
@@ -2284,7 +1451,7 @@
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2294,47 +1461,52 @@
         "status": "ok",
         "rows": [
           {
-            "kind": "node",
-            "type": "TypeC",
-            "key": "C1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 3,
+            "id": 1
           },
           {
-            "kind": "node",
-            "type": "TypeC",
-            "key": "C2"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 3,
+            "id": 2
           }
         ],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-isolated",
       "covers": [
-        "US-003-AC2"
+        "US-003-AC2",
+        "QUERY-01",
+        "QUERY-04"
       ],
-      "publication": "graph",
-      "setup": {},
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "publication": "native-1",
       "request": {
         "operation": "lookup",
         "args": {
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A0"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 3
           }
         },
-        "limit": 100,
-        "workLimit": 1000,
+        "limit": 1,
+        "workLimit": 1,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2342,50 +1514,47 @@
       },
       "expected": {
         "status": "ok",
-        "rows": [
-          {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A0"
-            },
-            "version": 1,
-            "value": {
-              "properties": {
-                "group": "alpha"
-              }
-            }
-          }
-        ],
+        "row": {
+          "source_system": "whole-fixture",
+          "type_id": "1",
+          "id": "3",
+          "entity_version": "1",
+          "schema_revision": "fixture-schema-1",
+          "props_json": "{\"23\":\"isolated\"}",
+          "retained_json": "{}"
+        },
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "cursor": "1775"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-1"
       }
     },
     {
       "id": "READ-isolated-out",
       "covers": [
-        "US-003-AC2"
+        "US-003-AC2",
+        "QUERY-01",
+        "QUERY-02"
       ],
+      "status": "not built",
+      "missingFeature": "No native consumer one-hop outgoing traversal read over object_current/edge_current (Weft RELATED_KEYS covers compiled UMF key collections rather than a native whole-entity traversal read).",
       "publication": "graph",
-      "setup": {},
       "request": {
         "operation": "traverse",
         "args": {
           "start": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A0"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 3
           },
           "steps": [
             {
-              "edgeType": "AB",
+              "rel_type_id": 11,
               "direction": "out"
             }
           ],
@@ -2394,7 +1563,7 @@
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2404,38 +1573,41 @@
         "status": "ok",
         "rows": [],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-parallel",
       "covers": [
-        "US-003-AC3"
+        "US-003-AC3",
+        "QUERY-02",
+        "QUERY-04"
       ],
+      "status": "not built",
+      "missingFeature": "No native consumer two-hop edge-distinct path-enumeration read returning (nodes, edges) sequences over object_current/edge_current.",
       "publication": "graph",
-      "setup": {},
       "request": {
         "operation": "traverse",
         "args": {
           "start": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           },
           "steps": [
             {
-              "edgeType": "AB",
+              "rel_type_id": 11,
               "direction": "out"
             },
             {
-              "edgeType": "BC",
+              "rel_type_id": 12,
               "direction": "out"
             }
           ],
@@ -2444,7 +1616,7 @@
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2456,161 +1628,183 @@
           {
             "nodes": [
               {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 1,
+                "id": 1
               },
               {
-                "kind": "node",
-                "type": "TypeB",
-                "key": "B1"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 2,
+                "id": 1
               },
               {
-                "kind": "node",
-                "type": "TypeC",
-                "key": "C1"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 3,
+                "id": 1
               }
             ],
             "edges": [
               {
-                "kind": "edge",
-                "type": "AB",
-                "key": "E1"
+                "source_system": "whole-fixture",
+                "entity_kind": "edge",
+                "type_id": 11,
+                "id": 1
               },
               {
-                "kind": "edge",
-                "type": "BC",
-                "key": "E3"
+                "source_system": "whole-fixture",
+                "entity_kind": "edge",
+                "type_id": 12,
+                "id": 3
               }
             ]
           },
           {
             "nodes": [
               {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 1,
+                "id": 1
               },
               {
-                "kind": "node",
-                "type": "TypeB",
-                "key": "B1"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 2,
+                "id": 1
               },
               {
-                "kind": "node",
-                "type": "TypeC",
-                "key": "C2"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 3,
+                "id": 2
               }
             ],
             "edges": [
               {
-                "kind": "edge",
-                "type": "AB",
-                "key": "E1"
+                "source_system": "whole-fixture",
+                "entity_kind": "edge",
+                "type_id": 11,
+                "id": 1
               },
               {
-                "kind": "edge",
-                "type": "BC",
-                "key": "E4"
+                "source_system": "whole-fixture",
+                "entity_kind": "edge",
+                "type_id": 12,
+                "id": 4
               }
             ]
           },
           {
             "nodes": [
               {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 1,
+                "id": 1
               },
               {
-                "kind": "node",
-                "type": "TypeB",
-                "key": "B1"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 2,
+                "id": 1
               },
               {
-                "kind": "node",
-                "type": "TypeC",
-                "key": "C1"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 3,
+                "id": 1
               }
             ],
             "edges": [
               {
-                "kind": "edge",
-                "type": "AB",
-                "key": "E2"
+                "source_system": "whole-fixture",
+                "entity_kind": "edge",
+                "type_id": 11,
+                "id": 2
               },
               {
-                "kind": "edge",
-                "type": "BC",
-                "key": "E3"
+                "source_system": "whole-fixture",
+                "entity_kind": "edge",
+                "type_id": 12,
+                "id": 3
               }
             ]
           },
           {
             "nodes": [
               {
-                "kind": "node",
-                "type": "TypeA",
-                "key": "A1"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 1,
+                "id": 1
               },
               {
-                "kind": "node",
-                "type": "TypeB",
-                "key": "B1"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 2,
+                "id": 1
               },
               {
-                "kind": "node",
-                "type": "TypeC",
-                "key": "C2"
+                "source_system": "whole-fixture",
+                "entity_kind": "object",
+                "type_id": 3,
+                "id": 2
               }
             ],
             "edges": [
               {
-                "kind": "edge",
-                "type": "AB",
-                "key": "E2"
+                "source_system": "whole-fixture",
+                "entity_kind": "edge",
+                "type_id": 11,
+                "id": 2
               },
               {
-                "kind": "edge",
-                "type": "BC",
-                "key": "E4"
+                "source_system": "whole-fixture",
+                "entity_kind": "edge",
+                "type_id": 12,
+                "id": 4
               }
             ]
           }
         ],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-cycle",
       "covers": [
-        "US-003-AC4"
+        "US-003-AC4",
+        "QUERY-02"
       ],
+      "status": "not built",
+      "missingFeature": "No native consumer fixed-depth traversal read with cycle-bounded depth-2 execution over object_current/edge_current.",
       "publication": "graph",
-      "setup": {},
       "request": {
         "operation": "traverse",
         "args": {
           "start": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           },
           "steps": [
             {
-              "edgeType": "AB",
+              "rel_type_id": 11,
               "direction": "out"
             },
             {
-              "edgeType": "BA",
+              "rel_type_id": 13,
               "direction": "out"
             }
           ],
@@ -2619,7 +1813,7 @@
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2629,27 +1823,30 @@
         "status": "ok",
         "rows": [
           {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           }
         ],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-list-cap",
       "covers": [
-        "US-003-AC6"
+        "US-003-AC6",
+        "QUERY-06"
       ],
+      "status": "not built",
+      "missingFeature": "No native whole-entity filtered list read with explicit limit/RESULT_LIMIT cap over object_current (AshlarTarget.stream enforces max_rows/StreamLimitReached for Weft-compiled paged reads only).",
       "publication": "graph",
       "setup": {
         "continuationSupported": false
@@ -2657,13 +1854,14 @@
       "request": {
         "operation": "list",
         "args": {
-          "type": "TypeA",
+          "source_system": "whole-fixture",
+          "type_id": 1,
           "equals": {}
         },
         "limit": 1,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2671,50 +1869,47 @@
       },
       "expected": {
         "status": "incomplete",
+        "code": "RESULT_LIMIT",
         "rows": [
           {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A0"
-            },
-            "version": 1,
-            "value": {
-              "properties": {
-                "group": "alpha"
-              }
-            }
+            "source_system": "whole-fixture",
+            "type_id": 1,
+            "id": 1,
+            "entity_version": 1,
+            "props_json": "{\"23\":\"alpha\"}",
+            "retained_json": "{}"
           }
         ],
         "complete": false,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1",
-        "code": "RESULT_LIMIT"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-count",
       "covers": [
-        "US-003-AC6"
+        "US-003-AC6",
+        "QUERY-06"
       ],
+      "status": "not built",
+      "missingFeature": "No native consumer grouped-count read over object_current with missing/null/string group semantics (Weft grouped count covers required non-null STRING fields on compiled UMF models only).",
       "publication": "graph",
-      "setup": {},
       "request": {
         "operation": "count",
         "args": {
-          "type": "TypeA",
-          "groupProperty": "group"
+          "source_system": "whole-fixture",
+          "type_id": 1,
+          "groupProperty": "23"
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2729,38 +1924,40 @@
           }
         ],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-related-count",
       "covers": [
-        "US-003-AC6"
+        "US-003-AC6",
+        "QUERY-06"
       ],
+      "status": "not built",
+      "missingFeature": "No native consumer related-property distinct-start grouped-count read over object_current/edge_current avoiding parallel-edge multiplication.",
       "publication": "graph",
-      "setup": {},
       "request": {
         "operation": "count",
         "args": {
-          "type": "TypeA",
-          "groupProperty": "group",
+          "source_system": "whole-fixture",
+          "type_id": 1,
+          "groupProperty": "23",
           "related": {
-            "edgeType": "AB",
+            "rel_type_id": 11,
             "direction": "out",
-            "groupProperty": "group"
+            "groupProperty": "23"
           }
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2775,33 +1972,35 @@
           }
         ],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-work-cap",
       "covers": [
-        "US-003-AC6"
+        "US-003-AC6",
+        "QUERY-06"
       ],
+      "status": "not built",
+      "missingFeature": "No workLimit candidate-item budget or incomplete/WORK_LIMIT outcome in native or Weft read executors.",
       "publication": "graph",
-      "setup": {},
       "request": {
         "operation": "count",
         "args": {
-          "type": "TypeA",
-          "groupProperty": "group"
+          "source_system": "whole-fixture",
+          "type_id": 1,
+          "groupProperty": "23"
         },
         "limit": 100,
         "workLimit": 1,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2809,45 +2008,46 @@
       },
       "expected": {
         "status": "incomplete",
+        "code": "WORK_LIMIT",
         "rows": [],
         "complete": false,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1",
-        "code": "WORK_LIMIT"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-behind",
       "covers": [
-        "US-003-AC7"
+        "US-003-AC7",
+        "QUERY-07"
       ],
+      "status": "not built",
+      "missingFeature": "No minimumProgress/waitMs readiness check or not_ready/PROGRESS_BEHIND outcome in read_singleton or resolve_publication.",
       "publication": "graph",
-      "setup": {},
       "request": {
         "operation": "lookup",
         "args": {
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           }
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 3
+        "minimumProgress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "3"
           }
-        ],
+        },
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2855,45 +2055,46 @@
       },
       "expected": {
         "status": "not_ready",
+        "code": "PROGRESS_BEHIND",
         "rows": [],
         "complete": false,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1",
-        "code": "PROGRESS_BEHIND"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-satisfied",
       "covers": [
-        "US-003-AC7"
+        "US-003-AC7",
+        "QUERY-07"
       ],
+      "status": "not built",
+      "missingFeature": "No minimumProgress readiness verification API on read_singleton or resolve_publication.",
       "publication": "graph",
-      "setup": {},
       "request": {
         "operation": "lookup",
         "args": {
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           }
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "minimumProgress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
+        },
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2903,50 +2104,47 @@
         "status": "ok",
         "rows": [
           {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
-            },
-            "version": 1,
-            "value": {
-              "properties": {
-                "group": "alpha"
-              }
-            }
+            "source_system": "whole-fixture",
+            "type_id": 1,
+            "id": 1,
+            "entity_version": 1,
+            "props_json": "{\"23\":\"alpha\"}",
+            "retained_json": "{}"
           }
         ],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-empty",
       "covers": [
-        "US-003-AC8"
+        "US-003-AC8",
+        "QUERY-08"
       ],
-      "publication": "graph",
-      "setup": {},
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "publication": "native-2",
       "request": {
         "operation": "lookup",
         "args": {
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "absent"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 99
           }
         },
-        "limit": 100,
-        "workLimit": 1000,
+        "limit": 1,
+        "workLimit": 1,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -2954,24 +2152,26 @@
       },
       "expected": {
         "status": "ok",
-        "rows": [],
+        "row": null,
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "cursor": "3294"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-2"
       }
     },
     {
       "id": "READ-denied",
       "covers": [
-        "US-003-AC8"
+        "US-003-AC8",
+        "QUERY-08"
       ],
-      "publication": "graph",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_apply_manifest_visibility_replay_and_pinned_singleton",
+      "publication": "native-1",
       "setup": {
         "operationAllowed": false
       },
@@ -2979,33 +2179,40 @@
         "operation": "lookup",
         "args": {
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           }
         },
-        "limit": 100,
-        "workLimit": 1000,
+        "limit": 1,
+        "workLimit": 1,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
-          "principal": "reader",
+          "principal": "unauthorized-reader",
           "policyRevision": "policy1"
         }
       },
       "expected": {
         "status": "denied",
-        "rows": [],
+        "error": {
+          "exception": "PermissionError",
+          "match": "Denied",
+          "code": "NOT_PERMITTED"
+        },
         "complete": false,
-        "progress": [],
-        "code": "NOT_PERMITTED"
+        "source_progress": {}
       }
     },
     {
       "id": "READ-outage",
       "covers": [
-        "US-003-AC8"
+        "US-003-AC8",
+        "QUERY-08"
       ],
+      "status": "not built",
+      "missingFeature": "No read-boundary outage classification mapping store/executor unavailability to unavailable/STORE_UNAVAILABLE separately from resolution or policy errors.",
       "publication": "graph",
       "setup": {
         "storeAvailable": false
@@ -3014,15 +2221,16 @@
         "operation": "lookup",
         "args": {
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           }
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -3030,17 +2238,20 @@
       },
       "expected": {
         "status": "unavailable",
+        "code": "STORE_UNAVAILABLE",
         "rows": [],
         "complete": false,
-        "progress": [],
-        "code": "STORE_UNAVAILABLE"
+        "source_progress": {}
       }
     },
     {
       "id": "READ-delegation",
       "covers": [
-        "US-003-AC8"
+        "US-003-AC8",
+        "QUERY-08"
       ],
+      "status": "not built",
+      "missingFeature": "No end-user delegation detection or unsupported/DELEGATION_UNSUPPORTED refusal boundary (Unity Catalog end-user delegation is experimental/unbuilt).",
       "publication": "graph",
       "setup": {
         "delegationSupported": false
@@ -3049,15 +2260,16 @@
         "operation": "lookup",
         "args": {
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           }
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -3065,24 +2277,28 @@
       },
       "expected": {
         "status": "unsupported",
+        "code": "DELEGATION_UNSUPPORTED",
         "rows": [],
         "complete": false,
-        "progress": [],
-        "code": "DELEGATION_UNSUPPORTED"
+        "source_progress": {}
       }
     },
     {
       "id": "READ-policy-lookup",
       "covers": [
-        "US-003-AC9"
+        "US-003-AC9",
+        "QUERY-09"
       ],
+      "status": "not built",
+      "missingFeature": "No row-level hiding enforcement boundary for local reads (read_singleton delegates row hiding to Unity Catalog SQL row filters; authorize_row allows or raises rather than suppressing rows to authorized empty).",
       "publication": "graph",
       "setup": {
         "hiddenIdentities": [
           {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           }
         ]
       },
@@ -3090,15 +2306,16 @@
         "operation": "lookup",
         "args": {
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           }
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -3108,41 +2325,45 @@
         "status": "ok",
         "rows": [],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-policy-list",
       "covers": [
-        "US-003-AC9"
+        "US-003-AC9",
+        "QUERY-09"
       ],
+      "status": "not built",
+      "missingFeature": "No native consumer list read with row-level policy filtering.",
       "publication": "graph",
       "setup": {
         "hiddenIdentities": [
           {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           }
         ]
       },
       "request": {
         "operation": "list",
         "args": {
-          "type": "TypeA",
+          "source_system": "whole-fixture",
+          "type_id": 1,
           "equals": {}
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -3152,42 +2373,40 @@
         "status": "ok",
         "rows": [
           {
-            "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A0"
-            },
-            "version": 1,
-            "value": {
-              "properties": {
-                "group": "alpha"
-              }
-            }
+            "source_system": "whole-fixture",
+            "type_id": 1,
+            "id": 3,
+            "entity_version": 1,
+            "props_json": "{\"23\":\"alpha\"}",
+            "retained_json": "{}"
           }
         ],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-policy-traverse",
       "covers": [
-        "US-003-AC9"
+        "US-003-AC9",
+        "QUERY-09"
       ],
+      "status": "not built",
+      "missingFeature": "No native consumer traversal read with row-level policy filtering and hidden-endpoint edge suppression.",
       "publication": "graph",
       "setup": {
         "hiddenIdentities": [
           {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           }
         ]
       },
@@ -3195,17 +2414,18 @@
         "operation": "traverse",
         "args": {
           "start": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           },
           "steps": [
             {
-              "edgeType": "AB",
+              "rel_type_id": 11,
               "direction": "out"
             },
             {
-              "edgeType": "BC",
+              "rel_type_id": 12,
               "direction": "out"
             }
           ],
@@ -3214,7 +2434,7 @@
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -3224,41 +2444,45 @@
         "status": "ok",
         "rows": [],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-policy-count",
       "covers": [
-        "US-003-AC9"
+        "US-003-AC9",
+        "QUERY-09"
       ],
+      "status": "not built",
+      "missingFeature": "No native consumer grouped-count read with row-level policy filtering.",
       "publication": "graph",
       "setup": {
         "hiddenIdentities": [
           {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           }
         ]
       },
       "request": {
         "operation": "count",
         "args": {
-          "type": "TypeA",
-          "groupProperty": "group"
+          "source_system": "whole-fixture",
+          "type_id": 1,
+          "groupProperty": "23"
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -3273,39 +2497,42 @@
           }
         ],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-policy-property",
       "covers": [
-        "US-003-AC9"
+        "US-003-AC9",
+        "QUERY-09"
       ],
+      "status": "not built",
+      "missingFeature": "No property-level policy admission or column-mask enforcement boundary refusing filters on hidden properties uniformly.",
       "publication": "graph",
       "setup": {
         "hiddenProperties": [
-          "group"
+          "23"
         ]
       },
       "request": {
         "operation": "list",
         "args": {
-          "type": "TypeA",
+          "source_system": "whole-fixture",
+          "type_id": 1,
           "equals": {
-            "group": "alpha"
+            "23": "alpha"
           }
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -3313,21 +2540,24 @@
       },
       "expected": {
         "status": "denied",
+        "code": "NOT_PERMITTED",
         "rows": [],
         "complete": false,
-        "progress": [],
-        "code": "NOT_PERMITTED"
+        "source_progress": {}
       }
     },
     {
       "id": "READ-cursor-policy",
       "covers": [
-        "US-003-AC9"
+        "US-003-AC9",
+        "QUERY-09"
       ],
+      "status": "not built",
+      "missingFeature": "No native whole-entity list continuation cursor test across policy revision change (AshlarTarget.page raises StaleContinuation on PageContextRefused for Weft-compiled pages, but no native list cursor boundary or CI test exercises it yet).",
       "publication": "graph",
       "setup": {
         "cursorContext": {
-          "publication": "graph1",
+          "publication_id": "native-graph-1",
           "principal": "reader",
           "policyRevision": "old-policy"
         }
@@ -3335,13 +2565,14 @@
       "request": {
         "operation": "list",
         "args": {
-          "type": "TypeA",
+          "source_system": "whole-fixture",
+          "type_id": 1,
           "equals": {}
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -3350,40 +2581,42 @@
       },
       "expected": {
         "status": "recovery_required",
+        "code": "CURSOR_INVALID",
         "rows": [],
         "complete": false,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "2"
           }
-        ],
-        "publication": "graph1",
-        "code": "CURSOR_INVALID"
+        },
+        "publication_id": "native-graph-1"
       }
     },
     {
       "id": "READ-history",
       "covers": [
-        "US-004-AC6"
+        "US-004-AC6",
+        "PUB-08"
       ],
+      "status": "not built",
+      "missingFeature": "No historical entity-version point-read API (read_history) over whole_source_history.",
       "publication": "history",
-      "setup": {},
       "request": {
         "operation": "history",
         "args": {
           "identity": {
-            "kind": "node",
-            "type": "TypeA",
-            "key": "A1"
+            "source_system": "whole-fixture",
+            "entity_kind": "object",
+            "type_id": 1,
+            "id": 1
           },
-          "version": 2
+          "entity_version": 2
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -3393,53 +2626,56 @@
         "status": "ok",
         "rows": [
           {
+            "feed": "native-feed",
+            "epoch": "epoch-1",
+            "position": "2",
+            "delivery_id": "hist-1-2",
+            "operation": "replace",
             "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
+              "source_system": "whole-fixture",
+              "entity_kind": "object",
+              "type_id": 1,
+              "id": 1
             },
-            "version": 2,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "new"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+            "entity_version": 2,
+            "schema_revision": "fixture-schema-1",
+            "props_json": "{\"23\":\"new\"}",
+            "retained_json": "{}",
+            "endpoints": null
           }
         ],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 3
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "3"
           }
-        ],
-        "publication": "pub3"
+        },
+        "publication_id": "native-history-3"
       }
     },
     {
       "id": "READ-changes",
       "covers": [
         "US-003-AC10",
-        "US-004-AC6"
+        "US-004-AC6",
+        "PUB-08",
+        "QUERY-06"
       ],
+      "status": "not built",
+      "missingFeature": "No changes-since read API (read_changes) scanning bounded logical history strictly after a feed position through a pinned publication.",
       "publication": "history",
-      "setup": {},
       "request": {
         "operation": "changes",
         "args": {
-          "feed": "S",
-          "epoch": "e",
-          "after": 1
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "after": "1"
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -3449,67 +2685,76 @@
         "status": "ok",
         "rows": [
           {
+            "feed": "native-feed",
+            "epoch": "epoch-1",
+            "position": "2",
+            "delivery_id": "hist-1-2",
+            "operation": "replace",
             "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
+              "source_system": "whole-fixture",
+              "entity_kind": "object",
+              "type_id": 1,
+              "id": 1
             },
-            "version": 2,
-            "op": "replace",
-            "value": {
-              "properties": {
-                "label": "new"
-              }
-            },
-            "feed": "S",
-            "epoch": "e",
-            "position": 2
+            "entity_version": 2,
+            "schema_revision": "fixture-schema-1",
+            "props_json": "{\"23\":\"new\"}",
+            "retained_json": "{}",
+            "endpoints": null
           },
           {
+            "feed": "native-feed",
+            "epoch": "epoch-1",
+            "position": "3",
+            "delivery_id": "hist-1-3",
+            "operation": "delete",
             "identity": {
-              "kind": "node",
-              "type": "TypeA",
-              "key": "A1"
+              "source_system": "whole-fixture",
+              "entity_kind": "object",
+              "type_id": 1,
+              "id": 1
             },
-            "version": 3,
-            "op": "delete",
-            "feed": "S",
-            "epoch": "e",
-            "position": 3
+            "entity_version": 3,
+            "schema_revision": "fixture-schema-1",
+            "props_json": "{\"23\":\"new\"}",
+            "retained_json": "{}",
+            "endpoints": null
           }
         ],
         "complete": true,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 3
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "3"
           }
-        ],
-        "publication": "pub3"
+        },
+        "publication_id": "native-history-3"
       }
     },
     {
       "id": "READ-expired",
       "covers": [
         "US-003-AC10",
-        "US-004-AC6"
+        "US-004-AC6",
+        "PUB-08"
       ],
+      "status": "not built",
+      "missingFeature": "No changes-since read API or retained-history lower-bound check returning recovery_required/HISTORY_EXPIRED.",
       "publication": "history",
       "setup": {
-        "earliestAfter": 1
+        "earliestAfter": "1"
       },
       "request": {
         "operation": "changes",
         "args": {
-          "feed": "S",
-          "epoch": "e",
-          "after": 0
+          "feed": "native-feed",
+          "epoch": "epoch-1",
+          "after": "0"
         },
         "limit": 100,
         "workLimit": 1000,
         "waitMs": 0,
-        "minimumProgress": [],
+        "minimumProgress": {},
         "context": {
           "principal": "reader",
           "policyRevision": "policy1"
@@ -3517,17 +2762,16 @@
       },
       "expected": {
         "status": "recovery_required",
+        "code": "HISTORY_EXPIRED",
         "rows": [],
         "complete": false,
-        "progress": [
-          {
-            "feed": "S",
-            "epoch": "e",
-            "position": 3
+        "source_progress": {
+          "native-feed": {
+            "epoch": "epoch-1",
+            "position": "3"
           }
-        ],
-        "publication": "pub3",
-        "code": "HISTORY_EXPIRED"
+        },
+        "publication_id": "native-history-3"
       }
     }
   ]

@@ -20,76 +20,124 @@ ddx:
 ## Testing Strategy
 
 Prove deterministic publication and bounded authorized reads using
-[consumer-conformance.json](fixtures/consumer-conformance.json). Expected state
-is authored fixture data, not derived from a publisher implementation. A
-criterion is covered only when an implementation actually runs it with cited
-acceptance IDs and evidence. This plan scopes consumer, domain-model and engine
-conformance; implementation status belongs in build evidence.
+[consumer-conformance.json](fixtures/consumer-conformance.json) in Ashlar's
+native whole-entity format (`ashlar-whole-entity/0.1`,
+`ashlar-jsonl-transactions/0.1`, and `ashlar-delta/0.3` from
+[CONTRACT-003](../02-design/contracts/CONTRACT-003-delta-graph-tables.md)).
+Expected state and read answers are hand-authored from the contracts, not
+derived from publisher output. Every case carries an explicit `status`:
+`"runs"` with the pytest node ID that proves it, or `"not built"` with the
+missing product feature. Not-built cases remain in the corpus so stated
+requirements stay visible until implemented.
 
 | Level | Coverage target | Gate |
 | --- | --- | --- |
-| Fixture validation | Unique case IDs, resolvable identities, coherent expectations and acceptance references | Before handing off corpus |
-| Contract | Every publication/read case; exact logical state and outcome | Before boundary conformance claim |
-| Platform integration | Real table publication failure/recovery, policy delegation and progress visibility | Before Databricks support claim |
+| Fixture validation | Unique case IDs, native identities/events, valid `"runs"`/`"not built"` statuses, existing named tests, and every claimed criterion covered (`tests/test_consumer_conformance_corpus.py`) | Every PR (no Spark) |
+| Local Delta contract | Executable publication and singleton read cases on real local Delta (`tests/test_native_whole_entity_delta_conformance.py`) | Before boundary conformance claim |
+| Platform integration | Real catalog publication failure/recovery, Unity Catalog policy delegation and progress visibility | Before Databricks support claim |
 | Query feasibility | Workload, plans, runtime and measurements for US-003-AC5 | Before performance acceptance |
 
-Run portable Python checks with the standard-library unittest runner and native
-checks on explicitly pinned runtime profiles. Schema/corpus validation is distinct
-from behavioral execution. A passing local simulator
-cannot establish Databricks transaction or access-control guarantees.
+Run portable Python checks with pytest without Spark and native Delta checks on
+explicitly pinned local runtime profiles. Schema/corpus validation is distinct
+from behavioral execution. A passing local Delta check cannot establish
+Databricks Unity Catalog transaction or access-control guarantees.
 
 ## Test Data
 
-The synthetic profile uses opaque ASCII node/edge identifiers, revision r1,
-feed S/epoch e and integer positions. Graph fixture contains isolated A0,
-parallel A1→B1 edges, B1→C1/C2 and a B1→A1 cycle. History fixture contains
-create v1, replace v2 and delete v3. A second source tests authority and progress.
+The corpus uses the native whole-entity format of CONTRACT-001 and CONTRACT-003:
+source-qualified signed 64-bit identities `(source_system, entity_kind, type_id, id)`
+(with `entity_kind` in `object`/`edge` and `rel_type_id` on `edge_current`),
+canonical decimal integer strings in `ashlar-jsonl-transactions/0.1` event lines,
+exact JSON object text in `props_json` and `retained_json`, explicit
+`source_progress` maps keyed by `feed`, and `ashlar-delta/0.3` table snapshots
+(`object_current`, `edge_current`, `tombstone`, `whole_source_history`, and
+`publication_manifest`).
 
-`publicationCases` initialize a complete state and apply actions in order.
-`expected.state` is the final logical state; compare current/history/tombstone
-collections by identity and version, and progress by feed/epoch. Do not compare
-wall-clock times or generated publication IDs for replay equivalence. Inspect
-intermediate visible state when an action injects failure; later recovery must
-not hide an earlier incomplete visibility failure.
+Named publications:
+- `native-1` and `native-2`: the two transactions in
+  [graph-source.jsonl](../../../examples/end-to-end/graph-source.jsonl)
+  (`feed = "native-feed"`, `epoch = "epoch-1"`, `source_system = "whole-fixture"`,
+  `schema_revision = "fixture-schema-1"`), covering creates, parallel edges,
+  isolated object `(1, 3)`, update with explicit null and wide retained integer,
+  and atomic edge+object deletion.
+- `graph` (`native-graph-1`): five objects (`(1, 3)` isolated A0, `(1, 1)` A1,
+  `(2, 1)` B1, `(3, 1)` C1, `(3, 2)` C2) and five edges (parallel `11` edges
+  A1→B1, `12` edges B1→C1/C2, and `13` cycle edge B1→A1) for traversal, list,
+  count and policy read cases.
+- `history` (`native-history-3`): lifecycle of object `(1, 1)` across `create` v1,
+  `replace` v2 and `delete` v3 (with exact prior v2 payload and tombstone v3)
+  for history, changes-since, retention and stale-bootstrap cases.
 
-Plain batch actions invoke CONTRACT-001. `applyWithFailure` is a harness action
-injecting failure at beforeCommit, then inspecting visible state. `bootstrap`
-is a harness attempt to replace current state with an older snapshot without
-reviewed reconciliation; it must return RECOVERY_REQUIRED. These actions are
-not production feed messages. Outcomes for each action must be captured even
-when the fixture asserts only the final outcome/state.
+### Native rule changes from the superseded `ashlar-synthetic/0.1` corpus
 
-`readCases` reference a named publication and simulate the stated policy/runtime
-conditions before executing the request. Response publication is its ID, not the
-full state. Unspecified setup defaults: operations permitted, no hidden data,
-delegation supported, store available, no continuation support, all history
-retained. A setup override MUST NOT silently mutate the fixture publication.
-`earliestAfter` sets the retained-history lower bound. `cursorContext` injects
-an earlier cursor binding. `hiddenIdentities` suppresses incident edges and
-`hiddenProperties` forbids filters/counts involving that property.
+Where the native CONTRACT-003 / `ashlar-whole-entity/0.1` rules differ from the
+earlier `ashlar-synthetic/0.1` cases, the rewritten cases use the native rule:
+1. **Source-qualified signed 64-bit identities**: entities are identified by
+   `(source_system, entity_kind, type_id, id)` rather than opaque ASCII tuples;
+   overlapping local `(type_id, id)` values across independent feeds remain
+   distinct under their `source_system`.
+2. **Explicit `create` before `replace`**: `replace` is not an upsert; replacing
+   an absent entity is refused (`PUB-replace-absent`).
+3. **Late/older version changes are refused and progress stays**: an exact
+   replay of an already-accepted `(feed, epoch, delivery_id)` with identical
+   bytes is an idempotent no-op (`PUB-replay`), whereas a new delivery carrying
+   an older or already-recorded version (`PUB-stale`, `PUB-delete-replay`) is
+   refused (`ApplyError`) and leaves source progress unchanged.
+4. **Deletes carry exact prior state**: `delete` must supply the exact prior
+   `props_json`, `retained_json` and (for edges) `endpoints` at a strictly
+   higher `entity_version`; mismatched delete carriers refuse (`PUB-delete-carrier`).
+
+`publicationCases` start from `initialPublication` (or empty state when `null`)
+and apply actions in order: `batch`, `replay`, `interruptBeforeManifestCommit`,
+`recoverCommit`, `gap`, or `bootstrap`. Compare logical table bags
+(`object_current`, `edge_current`, `tombstone`, `whole_source_history`) and
+`source_progress` without comparing wall-clock times or generated publication
+IDs for replay equivalence. Inspect visible state while a manifest commit is
+interrupted so later recovery cannot hide an incomplete-visibility failure.
+
+`readCases` reference a named publication and declare any policy/runtime
+conditions in `setup` (`operationAllowed`, `storeAvailable`,
+`delegationSupported`, `continuationSupported`, `hiddenIdentities`,
+`hiddenProperties`, `cursorContext`, `earliestAfter`). Unspecified setup
+defaults: operations permitted, no hidden data, delegation supported, store
+available, all history retained. A setup override MUST NOT mutate the fixture
+publication.
 
 ## Coverage Requirements
 
-100% of fixture cases must pass with no unexplained differences. Every P0 and other in-scope
-criterion needs a covering executable test with `@covers US-nnn-ACm` and recorded
-pass/fail evidence. Fixture metadata `covers` records planned coverage only.
+Every case in [consumer-conformance.json](fixtures/consumer-conformance.json)
+must carry a valid `status` (`"runs"` or `"not built"`), and every `"runs"`
+case must pass with no unexplained differences. `tests/test_consumer_conformance_corpus.py`
+checks without Spark that every case has a status, every named test exists, and
+every criterion claimed in the table below is covered by at least one case.
 
-| Acceptance class | Fixture cases | Primary layer | Remaining proof |
+| Acceptance criterion | Fixture cases | Status summary | Primary layer / Remaining proof |
 | --- | --- | --- | --- |
-| US-004-AC1–AC5/AC7/AC8 | PUB-* | Contract | Native adapter, atomic visibility, freshness instrumentation |
-| US-004-AC6 | READ-history/changes/expired | Contract | Actual retention and historical policy |
-| US-003-AC1–AC4 | READ-two-hop/isolated/parallel/cycle | Contract | Pinned physical query execution |
+| US-004-AC1 | `PUB-replay`, `PUB-delivery-conflict` | runs | Local Delta contract; production catalog/ACK separately |
+| US-004-AC2 | `PUB-stale`, `PUB-version-conflict`, `PUB-delivery-conflict` | runs | Local Delta contract |
+| US-004-AC3 | `PUB-delete-carrier`, `PUB-delete-replay`, `PUB-recreation`, `PUB-bootstrap-stale` | partial (3 runs, 1 not built) | Local Delta contract; safe bulk bootstrap API (PRD Q10) |
+| US-004-AC4 | `PUB-revision` | runs | Local Delta contract |
+| US-004-AC5 | `PUB-interruption`, `PUB-recovery` | runs | Local Delta contract (`DeltaAttemptStore` + `DurablePublisher` + `DeltaManifestStore`) |
+| US-004-AC6 | `READ-history`, `READ-changes`, `READ-expired` | not built | Missing `read_history`, `read_changes` and history retention lower bound |
+| US-004-AC7 | `PUB-endpoint`, `PUB-gap`, `PUB-authority` | runs | Local Delta contract (`plan_apply`, `recover_whole_entity_state`, `apply_outbox_transactions`) |
+| US-004-AC8 | `PUB-independent-feeds` | runs | Local Delta contract; protected source ACK & source-time instrumentation separately |
+| US-003-AC1 | `READ-two-hop` | not built | Missing native two-hop terminal-node traversal read |
+| US-003-AC2 | `READ-isolated`, `READ-isolated-out` | partial (1 runs, 1 not built) | Singleton runs on local Delta; one-hop outgoing traversal not built |
+| US-003-AC3 | `READ-parallel` | not built | Missing native two-hop path-enumeration read |
+| US-003-AC4 | `READ-cycle` | not built | Missing native fixed-depth cycle-bounded traversal read |
 | US-003-AC5 | No fixture substitute | Platform feasibility | Target/runtime, corpus workload and query evidence |
-| US-003-AC6–AC10 | Remaining READ-* | Contract | Full policy enforcement and safe continuation integration |
+| US-003-AC6 | `READ-list-cap`, `READ-count`, `READ-related-count`, `READ-work-cap` | not built | Missing native list/count/work-limit reads |
+| US-003-AC7 | `READ-behind`, `READ-satisfied` | not built | Missing `minimumProgress`/`waitMs` readiness gate |
+| US-003-AC8 | `READ-empty`, `READ-denied`, `READ-outage`, `READ-delegation` | partial (2 runs, 2 not built) | Authorized empty & denied lookup run on local Delta; outage classification & delegation not built |
+| US-003-AC9 | `READ-policy-lookup`, `READ-policy-list`, `READ-policy-traverse`, `READ-policy-count`, `READ-policy-property`, `READ-cursor-policy` | not built | Missing row/property policy enforcement and native cursor-policy read boundary |
+| US-003-AC10 | `READ-changes`, `READ-expired` | not built | Missing `read_changes` and history retention lower bound |
 
-The existing story requirements remain authoritative. These cases exercise
-specific examples; they do not exhaust each criterion. Add cases for publication
-revision recovery, position conflict, node-plus-edge atomic deletion, missing/null
-count groups, valid continuation across unchanged context, expired publication,
-epoch mismatch, source-time measurement and protection in historical reads before
-claiming complete boundary coverage. Story test plans own the per-criterion
-executable case matrix and must reference the selected execution interfaces and
-platform mechanics.
+The existing story requirements remain authoritative. Additional native rules
+(`PUB-replace-absent`, `PUB-delivery-conflict`, `PUB-delete-carrier`) also run
+on local Delta. These cases exercise specific examples; they do not exhaust
+each criterion. Complete boundary coverage still requires the not-built read
+operations, bulk bootstrap reconciliation (PRD Q10), policy/delegation proof
+(PRD Q11), and platform integration evidence on Databricks.
 
 ## Implementation Order
 
