@@ -267,6 +267,68 @@ class TraverseTests(unittest.TestCase):
         self.assertEqual(len(executor.calls), 5)
         self.assertEqual(policy.authorized_rows, [(OBJECT_TABLE, None)])
 
+    def test_authorize_row_uses_uniform_identity_shape_for_start_edges_and_nodes(self):
+        row = {
+            'e1_source_system': SOURCE, 'e1_rel_type_id': '11', 'e1_id': '1',
+            'e1_dst_type': '2', 'e1_dst_id': '1', 'n1_type_id': '2', 'n1_id': '1',
+        }
+        pins, executor, backend, policy, vector = self._setup(traverse_rows=[row])
+        res = self._run(pins, executor, backend, policy, vector)
+        self.assertEqual(res.status, 'ok')
+        self.assertEqual(policy.authorized_rows, [
+            (OBJECT_TABLE, {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 1}),
+            (EDGE_TABLE, {'source_system': SOURCE, 'entity_kind': 'edge', 'type_id': 11, 'id': 1}),
+            (OBJECT_TABLE, {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 2, 'id': 1}),
+        ])
+
+    def test_cycle_in_paths_mode_returns_fixed_depth_edge_sequences(self):
+        cycle_rows = [
+            {
+                'e1_source_system': SOURCE, 'e1_rel_type_id': '11', 'e1_id': '2',
+                'e1_dst_type': '2', 'e1_dst_id': '1', 'n1_type_id': '2', 'n1_id': '1',
+                'e2_source_system': SOURCE, 'e2_rel_type_id': '13', 'e2_id': '5',
+                'e2_dst_type': '1', 'e2_dst_id': '1', 'n2_type_id': '1', 'n2_id': '1',
+            },
+            {
+                'e1_source_system': SOURCE, 'e1_rel_type_id': '11', 'e1_id': '1',
+                'e1_dst_type': '2', 'e1_dst_id': '1', 'n1_type_id': '2', 'n1_id': '1',
+                'e2_source_system': SOURCE, 'e2_rel_type_id': '13', 'e2_id': '5',
+                'e2_dst_type': '1', 'e2_dst_id': '1', 'n2_type_id': '1', 'n2_id': '1',
+            },
+        ]
+        pins, executor, backend, policy, vector = self._setup(traverse_rows=cycle_rows)
+        res = self._run(
+            pins, executor, backend, policy, vector,
+            steps=[TraverseStep(11, 'out'), TraverseStep(13, 'out')],
+            mode='paths',
+        )
+        self.assertEqual(res.status, 'ok')
+        self.assertTrue(res.complete)
+        a1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 1}
+        b1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 2, 'id': 1}
+        self.assertEqual(
+            [
+                {'nodes': [dict(n) for n in p['nodes']], 'edges': [dict(e) for e in p['edges']]}
+                for p in res.rows
+            ],
+            [
+                {
+                    'nodes': [a1, b1, a1],
+                    'edges': [
+                        {'source_system': SOURCE, 'entity_kind': 'edge', 'type_id': 11, 'id': 1},
+                        {'source_system': SOURCE, 'entity_kind': 'edge', 'type_id': 13, 'id': 5},
+                    ],
+                },
+                {
+                    'nodes': [a1, b1, a1],
+                    'edges': [
+                        {'source_system': SOURCE, 'entity_kind': 'edge', 'type_id': 11, 'id': 2},
+                        {'source_system': SOURCE, 'entity_kind': 'edge', 'type_id': 13, 'id': 5},
+                    ],
+                },
+            ],
+        )
+
     def test_xxhash64_profile_validates_signed64_start_hash(self):
         pins, executor, backend, policy, vector = self._setup(profile='ashlar-delta/0.4-xxhash64')
         res = self._run(pins, executor, backend, policy, vector)

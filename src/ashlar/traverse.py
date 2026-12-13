@@ -1,5 +1,18 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Resolver-bound 1- and 2-hop native graph traversal under complete pin custody."""
+"""Resolver-bound 1- and 2-hop native graph traversal under complete pin custody.
+
+Current scope and open contract questions (undecided here):
+- Hidden-row exclusion (PRD Q6 / Q11): row/property hiding is not implemented;
+  policy.authorize_row allows (returning None) or refuses (raising or returning
+  non-None) rather than suppressing hidden rows or hidden-endpoint edges.
+- WORK_LIMIT accounting (PRD Q11): work_limit currently counts joined traversal
+  output rows (LIMIT work_limit + 1), not intermediate pre-join candidates.
+- Ordering (CONTRACT-002 vs native signed64 IDs): type_id, rel_type_id and id
+  currently order numerically as signed64 integers, whereas CONTRACT-002's
+  synthetic profile specifies lexicographic ASCII ordering on string keys.
+- RESULT_LIMIT continuation (PRD Q11): hitting limit returns status='incomplete'
+  with code='RESULT_LIMIT' and no continuation cursor.
+"""
 from dataclasses import dataclass
 import hashlib
 import json
@@ -235,9 +248,20 @@ def read_traverse(executor, backend, pins, vector, policy, *, publication_id,
     """Resolve and execute a bounded 1- or 2-hop native traversal before releasing custody.
 
     policy.bind_descriptor must independently bind original manifest custody to
-    the trusted pin vector. policy.authorize_row must admit the start object
-    (including absence) and every traversed edge and reached object before any
-    result is released. Neither has a permissive default.
+    the trusted pin vector. policy.authorize_row must admit the start object,
+    every traversed edge, and every reached object using the uniform immutable
+    identity shape {'source_system', 'entity_kind', 'type_id', 'id'} (or None
+    when the start object is absent) before any result is released. Hidden-row
+    exclusion is not implemented: policy.authorize_row allows or refuses rather
+    than suppressing hidden rows or hidden-endpoint edges. Neither callback has
+    a permissive default.
+
+    Open contract questions left undecided by this implementation:
+    - WORK_LIMIT counts joined traversal output rows rather than intermediate
+      per-hop candidates scanned before the join.
+    - Entity and path ordering compares signed64 integer type_id/rel_type_id/id
+      numerically rather than as lexicographic ASCII strings (CONTRACT-002).
+    - RESULT_LIMIT truncates to limit rows with no continuation cursor.
     """
     if type(source) is not str or not source or '\x00' in source:
         raise ResolutionError('Explicit traversal source identity required')
@@ -323,7 +347,8 @@ def read_traverse(executor, backend, pins, vector, policy, *, publication_id,
                 source_progress=resolved.descriptor.source_progress,
             )
         else:
-            if policy.authorize_row(resolved.descriptor, object_table, MappingProxyType(start_row), context) is not None:
+            start_identity = _identity_record(source, 'object', start_type_id, start_id)
+            if policy.authorize_row(resolved.descriptor, object_table, start_identity, context) is not None:
                 raise ResolutionError('Current traversal policy incomplete')
             sql, params = _traversal_query(
                 quoted_object, obj_version, quoted_edge, edge_version,
@@ -342,7 +367,6 @@ def read_traverse(executor, backend, pins, vector, policy, *, publication_id,
                     source_progress=resolved.descriptor.source_progress,
                 )
             else:
-                start_identity = _identity_record(source, 'object', start_type_id, start_id)
                 seen_edge_sequences = set()
                 seen_edges = {}
                 seen_nodes = {}
