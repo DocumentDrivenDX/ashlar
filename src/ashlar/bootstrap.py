@@ -3,13 +3,19 @@
 
 Owner decisions recorded 2026-12-12 (PRD Q3 / Q10):
 - Delete markers (tombstones) are kept without expiry.
-- A deleted ID stays banned from reuse in this version: a bulk reload must not
-  resurrect any tombstoned identity, even under a declared new epoch.
-- Each feed records how far back it can be read (`earliest_after` per feed/epoch).
-- A bulk reload older than that lower bound or older than published feed progress
-  in the same epoch is refused (`RECOVERY_REQUIRED`) unless a new epoch is
-  explicitly declared.
+- A deleted ID stays banned from reuse in this version.
+- Each feed records its earliest readable point (`earliest_after`).
+- A bulk reload older than what the feed still holds is refused (`RECOVERY_REQUIRED`)
+  unless a new epoch is declared.
 - Actual retention durations remain undecided (PRD Q10 / Q6).
+
+Implementation choices (not owner decisions):
+- Within the same epoch, a bulk reload older than published feed progress is also
+  refused (`RECOVERY_REQUIRED`); a same-position reload preserves `earliest_after`
+  without raising the floor, while a forward-jumping reload advances `earliest_after`
+  to the skipped boundary.
+- Existing tombstones are retained across declared new epochs and cannot be
+  resurrected by snapshot rows.
 """
 from dataclasses import dataclass
 import hashlib
@@ -248,10 +254,11 @@ def plan_bootstrap(
                         'Stale bulk bootstrap snapshot predates published feed progress',
                         code='RECOVERY_REQUIRED',
                     )
+                next_floor = prev_floor if snap_pos_int == prev_pos_int else max(prev_floor, snap_pos_int)
                 next_progress[feed] = MappingProxyType({'epoch': snap_epoch, pos_field: snap_pos_text})
                 next_retention[feed] = MappingProxyType({
                     'epoch': snap_epoch,
-                    'earliest_after': str(max(prev_floor, snap_pos_int)),
+                    'earliest_after': str(next_floor),
                 })
             else:
                 if feed not in declared:

@@ -1,16 +1,12 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Fast non-Spark unit tests for ashlar.bootstrap and ashlar_host.graph_sql.bootstrap_sql_plan."""
 import hashlib
-import json
-from pathlib import Path
 import unittest
 
 from ashlar.apply import Change, EntityKey, EntityState, empty_state, plan_apply
 from ashlar.bootstrap import BootstrapError, plan_bootstrap
 from ashlar_host.graph_sql import bootstrap_sql_plan
 
-ROOT = Path(__file__).resolve().parents[1]
-CORPUS_PATH = ROOT / 'docs/helix/03-test/fixtures/consumer-conformance.json'
 CLOCK = '2026-10-08T17:00:00+00:00'
 TABLES = {
     'object_current': 'cat.sch.object_current',
@@ -47,22 +43,90 @@ def _history_state():
 
 
 class BootstrapPlanTest(unittest.TestCase):
-    def test_pub_bootstrap_stale_corpus_case_refused_with_recovery_required(self):
-        corpus = json.loads(CORPUS_PATH.read_text())
-        case = next(c for c in corpus['publicationCases'] if c['id'] == 'PUB-bootstrap-stale')
-        snapshot = case['actions'][0]['snapshot']
+    def test_bootstrap_older_than_published_progress_refused(self):
         prior = _history_state()
-        prior_progress = corpus['publications']['history']['source_progress']
-
+        snapshot = {
+            'source_progress': {'native-feed': {'epoch': 'epoch-1', 'position': '2'}},
+            'object_current': [],
+            'edge_current': [],
+            'tombstone': [],
+        }
         with self.assertRaises(BootstrapError) as ctx:
             plan_bootstrap(
                 prior,
                 snapshot,
-                prior_progress=prior_progress,
+                prior_progress={'native-feed': {'epoch': 'epoch-1', 'position': '3'}},
                 prior_retention={'native-feed': {'epoch': 'epoch-1', 'earliest_after': '0'}},
                 schema_policy=_admit,
             )
-        self.assertEqual(ctx.exception.code, case['expected']['error']['code'])
+        self.assertEqual(ctx.exception.code, 'RECOVERY_REQUIRED')
+
+    def test_same_position_reload_preserves_earliest_after_floor(self):
+        prior = _history_state()
+        same_pos_snapshot = {
+            'source_progress': {'native-feed': {'epoch': 'epoch-1', 'position': '3'}},
+            'object_current': [],
+            'edge_current': [],
+            'tombstone': [],
+        }
+        same_res = plan_bootstrap(
+            prior,
+            same_pos_snapshot,
+            prior_progress={'native-feed': {'epoch': 'epoch-1', 'position': '3'}},
+            prior_retention={'native-feed': {'epoch': 'epoch-1', 'earliest_after': '0'}},
+            schema_policy=_admit,
+        )
+        self.assertEqual(dict(same_res.feed_retention['native-feed']), {'epoch': 'epoch-1', 'earliest_after': '0'})
+
+        # Forward-jumping reload skips intermediate events, so it advances earliest_after.
+        forward_snapshot = dict(
+            same_pos_snapshot,
+            source_progress={'native-feed': {'epoch': 'epoch-1', 'position': '5'}},
+        )
+        fwd_res = plan_bootstrap(
+            prior,
+            forward_snapshot,
+            prior_progress={'native-feed': {'epoch': 'epoch-1', 'position': '3'}},
+            prior_retention={'native-feed': {'epoch': 'epoch-1', 'earliest_after': '0'}},
+            schema_policy=_admit,
+        )
+        self.assertEqual(dict(fwd_res.feed_retention['native-feed']), {'epoch': 'epoch-1', 'earliest_after': '5'})
+
+    def test_bootstrap_tombstone_upgrade_uses_single_atomic_merge_without_delete(self):
+        prior = _history_state()
+        snapshot = {
+            'source_progress': {'native-feed': {'epoch': 'epoch-2', 'position': '1'}},
+            'object_current': [],
+            'edge_current': [],
+            'tombstone': [{
+                'source_system': 'whole-fixture',
+                'entity_kind': 'object',
+                'type_id': 1,
+                'id': 1,
+                'entity_version': 4,
+                'source_feed': 'native-feed',
+                'source_epoch': 'epoch-2',
+                'source_delivery_id': 'ep2-1-4',
+            }],
+        }
+        result, steps = bootstrap_sql_plan(
+            prior,
+            snapshot,
+            TABLES,
+            prior_progress={'native-feed': {'epoch': 'epoch-1', 'position': '3'}},
+            prior_retention={'native-feed': {'epoch': 'epoch-1', 'earliest_after': '1'}},
+            materialized_at=CLOCK,
+            schema_policy=_admit,
+            declared_new_epochs={'native-feed': ('epoch-1', 'epoch-2')},
+        )
+        self.assertEqual(result.state.tombstones[EntityKey('whole-fixture', 'object', 1, 1)].state.version, 4)
+        tomb_steps = [s for s in steps if 'tombstone' in s['statement']]
+        self.assertEqual(len(tomb_steps), 1)
+        stmt = tomb_steps[0]['statement']
+        self.assertIn('MERGE INTO', stmt)
+        self.assertIn('WHEN MATCHED AND s.entity_version>t.entity_version THEN UPDATE SET', stmt)
+        self.assertIn('WHEN NOT MATCHED THEN INSERT', stmt)
+        self.assertNotIn('DELETE', stmt)
 
     def test_bootstrap_older_than_earliest_after_refused(self):
         prior = empty_state()

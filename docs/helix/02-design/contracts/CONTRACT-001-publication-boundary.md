@@ -61,7 +61,7 @@ permitted.
 | Progress entry | Per-feed entry in `source_progress_json` (`{epoch, cursor}` or full source checkpoint object) | yes | Keyed by `feed`; vector across feeds, never a cross-feed scalar |
 | History entry | `whole_source_history` row (`feed`, `epoch`, `delivery_id`, `digest`, `change_json`, `raw_base64`) | yes | Retains exact original event bytes and full change state, including the exact prior carrier on `delete` |
 | Tombstone | `tombstone` row (`source_system`, `entity_kind`, `type_id`, `id`, `entity_version`, `source_feed`, `source_epoch`, `source_cursor_json`, `source_delivery_id`) | delete | Kept without expiry (2026-12-12 owner decision); deleted IDs stay banned from reuse in this version |
-| Feed retention bound | Per-feed entry in `validation_report_json.feed_retention` (`{epoch, earliest_after}`) | yes (per feed) | Records how far back each feed can be read (inclusive `after` lower bound); actual retention periods remain undecided (PRD Q10) |
+| Feed retention bound | Per-feed entry in `validation_report_json.feed_retention` (`{epoch, earliest_after}`) | yes (per feed) | Implementation carrier for each feed's earliest readable point (2026-12-12 owner decision, PRD Q10); actual retention periods remain undecided |
 | Outcome | Committed immutable publication, idempotent no-op replay, or refusal exception (`ApplyError`, `PermissionError`, `ManifestError`, `RecoveryError`, `OutboxError`, `CheckpointError`) | yes | Refusal retains the last complete publication and leaves source progress unchanged |
 
 MUST reject malformed records before changing visible state. A contiguous feed
@@ -101,16 +101,17 @@ cannot overwrite or resurrect an existing identity`) and `replace` (`Replace
 requires a live entity`) after a tombstone refuse (`RECREATION_UNDECIDED`); any
 deliberate recreation would require a new profile revision. Per the 2026-12-12
 owner decision (PRD Q10), delete markers (`tombstone` rows) are kept without
-expiry, each feed records how far back it can be read (`feed_retention`
-`earliest_after` per feed/epoch in `validation_report_json`), and a bulk reload
-(`plan_bootstrap` / `bootstrap_sql_plan`) older than that lower bound or older
-than published feed progress in the same epoch refuses (`RECOVERY_REQUIRED`)
-unless a new epoch is explicitly declared. Even under a declared new epoch,
-existing delete markers are retained without expiry and deleted IDs stay banned
-from reuse. Actual retention periods remain undecided (PRD Q10/Q6). Publication
-ID and `recorded_at` are operational metadata: replay equivalence means identical
-current rows, logical history, tombstones and source progress, not equal
-wall-clock times.
+expiry, each feed records its earliest readable point, and a bulk reload older
+than what the feed still holds refuses (`RECOVERY_REQUIRED`) unless a new epoch
+is declared. As implementation choices in `plan_bootstrap` / `bootstrap_sql_plan`,
+each feed's lower bound is stored in `validation_report_json.feed_retention`, a
+same-epoch bulk reload older than published feed progress is also refused
+(`RECOVERY_REQUIRED`), and existing delete markers are retained across declared
+new epochs so deleted IDs cannot be resurrected. Late events, snapshot
+visibility (PRD Q3), and actual retention periods (PRD Q10/Q6) remain undecided.
+Publication ID and `recorded_at` are operational metadata: replay equivalence
+means identical current rows, logical history, tombstones and source progress,
+not equal wall-clock times.
 
 Every change's `schema_revision` MUST be admitted by the explicit `schema_policy`
 (and cross-revision updates/deletes by `schema_transition_policy`) before any
@@ -122,17 +123,18 @@ for explicit recovery. No silent quarantine is selected here.
 ## Precedence and Compatibility
 
 This profile refines FEAT-004 and incorporates the 2026-12-12 owner decisions on
-deleted-ID banning, non-expiring delete markers, per-feed readable lower bounds
-and stale bulk reload refusal, while leaving actual retention periods and PRD
-Q2/Q9/Q11 open for production. Each source registration binds a feed to its
-authorized `source_system`. A second feed claiming an unauthorized
-`source_system` refuses (`SOURCE_CONFLICT`) before effects. Independent feeds
-with distinct `source_system` authorities retain distinct entities even when
-local `(type_id, id)` values overlap, and their positions in
-`source_progress_json` remain separate. Changed ordering, identity, update,
-retention or deletion rules require a new profile version. An epoch change
-requires an explicit new-epoch declaration during bootstrap reconciliation;
-cursors or positions from different epochs MUST NOT be compared.
+deleted-ID banning, non-expiring delete markers, per-feed earliest readable
+points and stale bulk reload refusal, while leaving late events, snapshot
+visibility (PRD Q3), actual retention periods (PRD Q10/Q6), and PRD Q2/Q9/Q11
+open for production. Each source registration binds a feed to its authorized
+`source_system`. A second feed claiming an unauthorized `source_system` refuses
+(`SOURCE_CONFLICT`) before effects. Independent feeds with distinct
+`source_system` authorities retain distinct entities even when local
+`(type_id, id)` values overlap, and their positions in `source_progress_json`
+remain separate. Changed ordering, identity, update, retention or deletion rules
+require a new profile version. An epoch change requires an explicit new-epoch
+declaration during bootstrap reconciliation; cursors or positions from different
+epochs MUST NOT be compared.
 
 Replay requires retained accepted batches or equivalent deduplication evidence.
 If the requested replay point predates that evidence, publication MUST block
@@ -154,7 +156,7 @@ or multi-table transaction mechanism is claimed by these boundary requirements.
 | Missing or invalid endpoint | `ENDPOINT_INVALID` (`ApplyError`: Dangling typed endpoint at completed transaction) | after correction | Submit valid complete batch |
 | Competing feed/source authority | `SOURCE_CONFLICT` (`PermissionError` / policy refusal) | after authority decision | Reconcile feed-to-source ownership |
 | Create or replace after tombstone | `RECREATION_UNDECIDED` (`ApplyError`: Create cannot overwrite or resurrect / Replace requires a live entity) | never in this version | Deleted ID stays banned from reuse in this version (2026-12-12 owner decision, PRD Q3) |
-| Epoch mismatch, stale bootstrap or expired evidence | `RECOVERY_REQUIRED` (`BootstrapError`: stale/expired bulk reload or undeclared epoch) | after reconciliation or declared new epoch | Bulk reload older than feed readable lower bound or progress refuses unless a new epoch is declared (2026-12-12 owner decision, PRD Q10) |
+| Epoch mismatch, stale bootstrap or expired evidence | `RECOVERY_REQUIRED` (`BootstrapError`: stale/expired bulk reload or undeclared epoch) | after reconciliation or declared new epoch | Bulk reload older than what the feed still holds refuses unless a new epoch is declared (2026-12-12 owner decision, PRD Q10); same-epoch refusal against published progress is an implementation choice |
 | Failure before publication commit | `PUBLICATION_INTERRUPTED` (`ManifestError` / `PublicationError`) | yes (recover retained attempt) | Recover retained intent; old publication remains visible |
 
 ## Examples

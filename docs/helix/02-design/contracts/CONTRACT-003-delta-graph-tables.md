@@ -83,11 +83,13 @@ current fields. Property-journal clustering must preserve source origin/version
 meaning; an experimental source-delivery layout cannot silently replace the
 selected position profile. Tombstones retain `entity_version` and latest-deletion fencing without expiry
 (2026-12-12 owner decision, PRD Q10); deleted IDs stay banned from reuse in this
-version (2026-12-12 owner decision, PRD Q3). Each feed records how far back it
-can be read (`earliest_after` per feed/epoch in `publication_manifest`'s
-`validation_report_json.feed_retention`); a bulk reload older than that lower
-bound or published feed progress in the same epoch refuses (`RECOVERY_REQUIRED`)
-unless a new epoch is declared. Actual retention periods remain open.
+version (2026-12-12 owner decision, PRD Q3). Per the 2026-12-12 owner decision,
+each feed records its earliest readable point and a bulk reload older than what
+the feed still holds refuses (`RECOVERY_REQUIRED`) unless a new epoch is
+declared. As implementation choices, this layout stores per-feed `earliest_after`
+in `publication_manifest`'s `validation_report_json.feed_retention` and also
+refuses same-epoch bulk reloads older than published feed progress. Late events,
+snapshot visibility (PRD Q3), and actual retention periods (PRD Q10) remain open.
 
 Capacity/performance accounting MUST include nodes, current edges, independent
 raw/journal/tombstone roles, projections, staged inputs, logs, retained snapshots,

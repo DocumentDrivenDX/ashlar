@@ -4,17 +4,28 @@
 Owner decisions recorded 2026-12-12 (PRD Q3 / Q10):
 - History and changes reads use the reader's current permissions at read time
   (no historical access rules).
-- Each feed records how far back it can be read (`earliest_after` inclusive per
-  feed/epoch in `validation_report.feed_retention`). Current read policy may
-  monotonically tighten (raise) that lower bound without mutating the immutable
-  publication, and never lowers it below the manifest's recorded bound.
-- Actual retention durations remain undecided (PRD Q10 / Q6).
+- Each feed records its earliest readable point; actual retention periods remain
+  undecided (PRD Q10 / Q6).
 
-Open contract questions left undecided here (PRD Q9 / Q11):
-- Lists, counts, work-limit accounting, waiting, hidden-row suppression, and
-  continuation cursors remain open. `policy.authorize_row` allows (returning
-  None) or refuses (raising or returning non-None) using current permissions
-  rather than silently suppressing hidden rows.
+Implementation choices (not owner decisions):
+- Per-feed readable lower bounds are stored as `earliest_after` per feed/epoch in
+  `validation_report.feed_retention`.
+- Current read policy may monotonically tighten (raise) `earliest_after` without
+  mutating the immutable publication, and never lowers it below the manifest bound.
+- For `read_history`, a position-less history row, a row at or below `earliest_after`,
+  or an absent row when any feed has `earliest_after > 0` returns
+  `recovery_required`/`HISTORY_EXPIRED`.
+
+Open contract questions left undecided here (PRD Q3 / Q9 / Q11):
+- Late events, snapshot visibility, lists, counts, work-limit accounting, waiting,
+  hidden-row suppression, and continuation cursors remain open.
+- `policy.authorize_row` allows (returning None) or refuses (raising or returning
+  non-None) using current permissions rather than silently suppressing hidden rows.
+- WORK_LIMIT accounting (CONTRACT-002 vs this implementation): `read_changes`
+  currently compares `work_limit` against matched rows with `position > after`
+  after scanning rows for `(feed, epoch)` rather than capping total candidate items
+  examined before filtering as specified in CONTRACT-002; `read_history` validates
+  `work_limit` as a bounded parameter while executing a `LIMIT 2` point lookup.
 """
 import base64
 from dataclasses import dataclass
@@ -271,8 +282,10 @@ def read_history(executor, backend, pins, vector, policy, *, publication_id,
 
     Uses the reader's current permissions (`backend.authorize`, `policy.bind_descriptor`,
     `policy.authorize_row`); no historical access rules are applied (2026-12-12 owner
-    decision, PRD Q3). Respects each feed's recorded readable lower bound (`earliest_after`)
-    and returns `recovery_required`/`HISTORY_EXPIRED` when evidence has expired.
+    decision, PRD Q3). As an implementation choice, position-less history rows, rows at
+    or below the feed's effective `earliest_after`, and unprovably absent rows when
+    `earliest_after > 0` return `recovery_required`/`HISTORY_EXPIRED`. `work_limit` is
+    validated as a bounded parameter while the point lookup executes with `LIMIT 2`.
     """
     _check_nonempty_str(source, 'Explicit history source identity required')
     if type(kind) is not str or kind not in ('object', 'edge'):
@@ -395,7 +408,7 @@ def read_history(executor, backend, pins, vector, policy, *, publication_id,
                 resolved.descriptor, retention_map, policy,
                 decoded['feed'], decoded['epoch'], context,
             )
-            if decoded['position'] is not None and int(decoded['position']) <= floor:
+            if decoded['position'] is None or int(decoded['position']) <= floor:
                 close_checks()
                 result = HistoryResult(
                     status='recovery_required',
@@ -431,7 +444,11 @@ def read_changes(executor, backend, pins, vector, policy, *, publication_id,
     `policy.authorize_row`); no historical access rules are applied (2026-12-12 owner
     decision, PRD Q3). Compares `after` against the feed's effective `earliest_after`
     lower bound (inclusive) and returns `recovery_required`/`HISTORY_EXPIRED` when
-    `after < earliest_after` (2026-12-12 owner decision, PRD Q10).
+    `after < earliest_after`.
+
+    Note on `work_limit` (PRD Q11): unlike CONTRACT-002's candidate-item scan budget,
+    this implementation currently compares `work_limit` against matched entries with
+    `position > after` after scanning rows for `(feed, epoch)`.
     """
     _check_nonempty_str(feed, 'Explicit changes feed identity required')
     _check_nonempty_str(epoch, 'Explicit changes epoch identity required')

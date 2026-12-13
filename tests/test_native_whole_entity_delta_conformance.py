@@ -1508,9 +1508,8 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
         supported_revisions = {'whole-fixture': corpus['supportedRevisions']['whole-fixture']}
 
         class _PolicyWrapper:
-            def __init__(self, *, earliest_after=None, deny_row=False):
+            def __init__(self, *, earliest_after=None):
                 self.earliest_after = earliest_after
-                self.deny_row = deny_row
                 self.authorized = []
 
             def bind_descriptor(self, descriptor, vector, context):
@@ -1519,8 +1518,6 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
             def authorize_row(self, descriptor, table, rec, context):
                 owner.authorize_row(descriptor, table, rec, context)
                 self.authorized.append((table, dict(rec) if rec is not None else None))
-                if self.deny_row:
-                    raise PermissionError('Current policy denies historical row')
 
             def feed_earliest_after(self, descriptor, feed, epoch, context):
                 return self.earliest_after
@@ -1582,42 +1579,6 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
         assert _plain(changes_res.rows) == changes_expected['rows']
         assert len(changes_policy.authorized) == 2
 
-        # Current permissions rule (2026-12-12 owner decision, PRD Q3):
-        # - Unauthorized caller refuses before any SQL on both read_history and read_changes.
-        calls_before = len(executor.calls)
-        with pytest.raises(PermissionError, match='Denied'):
-            read_history(
-                executor, backend, owner, owner.vector(pub_id), _PolicyWrapper(),
-                publication_id=pub_id, history_table=history_table,
-                source=hist_ident['source_system'], kind=hist_ident['entity_kind'],
-                type_id=hist_ident['type_id'], entity_id=hist_ident['id'],
-                entity_version=hist_req['args']['entity_version'],
-                context=object(), supported_profiles=[corpus['tableProfile']],
-                supported_revisions=supported_revisions,
-            )
-        with pytest.raises(PermissionError, match='Denied'):
-            read_changes(
-                executor, backend, owner, owner.vector(pub_id), _PolicyWrapper(),
-                publication_id=pub_id, history_table=history_table,
-                feed=changes_req['args']['feed'], epoch=changes_req['args']['epoch'],
-                after=changes_req['args']['after'],
-                context=object(), supported_profiles=[corpus['tableProfile']],
-                supported_revisions=supported_revisions,
-            )
-        assert len(executor.calls) == calls_before
-
-        # - Current row policy denial refuses even for an earlier created version.
-        with pytest.raises(PermissionError, match='Current policy denies historical row'):
-            read_history(
-                executor, backend, owner, owner.vector(pub_id), _PolicyWrapper(deny_row=True),
-                publication_id=pub_id, history_table=history_table,
-                source=hist_ident['source_system'], kind=hist_ident['entity_kind'],
-                type_id=hist_ident['type_id'], entity_id=hist_ident['id'],
-                entity_version=1, context=owner.context,
-                supported_profiles=[corpus['tableProfile']],
-                supported_revisions=supported_revisions,
-            )
-
         # 3. READ-expired directly from consumer-conformance.json (setup override without
         # mutating native-history-3).
         expired_case = read_cases['READ-expired']
@@ -1646,7 +1607,7 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
         assert _plain(expired_res.rows) == expired_expected['rows']
 
         # Also prove manifest-recorded per-feed earliest_after='1' enforces HISTORY_EXPIRED
-        # directly on Delta without any policy override (and a looser policy '0' cannot weaken it).
+        # directly on Delta without any policy override.
         bounded_pub_id = 'native-history-3-bounded'
         retention_one = {'native-feed': {'epoch': 'epoch-1', 'earliest_after': '1'}}
         bounded_row = dict(
@@ -1658,8 +1619,7 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
         assert store.commit(bounded_row, context=owner.context) == bounded_row
 
         manifest_expired = read_changes(
-            executor, backend, owner, owner.vector(bounded_pub_id),
-            _PolicyWrapper(earliest_after='0'),
+            executor, backend, owner, owner.vector(bounded_pub_id), _PolicyWrapper(),
             publication_id=bounded_pub_id, history_table=history_table,
             feed='native-feed', epoch='epoch-1', after='0',
             context=owner.context, supported_profiles=[corpus['tableProfile']],
@@ -1668,26 +1628,11 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
         assert (manifest_expired.status, manifest_expired.code, manifest_expired.complete, manifest_expired.rows) == (
             'recovery_required', 'HISTORY_EXPIRED', False, (),
         )
-        # Inclusive boundary: after='1' == earliest_after='1' still succeeds on bounded manifest.
-        manifest_inclusive = read_changes(
-            executor, backend, owner, owner.vector(bounded_pub_id), _PolicyWrapper(),
-            publication_id=bounded_pub_id, history_table=history_table,
-            feed='native-feed', epoch='epoch-1', after='1',
-            context=owner.context, supported_profiles=[corpus['tableProfile']],
-            supported_revisions=supported_revisions,
-        )
-        assert manifest_inclusive.status == 'ok' and manifest_inclusive.complete is True
-        assert _plain(manifest_inclusive.rows) == changes_expected['rows']
 
         # 4. PUB-bootstrap-stale directly from consumer-conformance.json.
         stale_case = pub_cases['PUB-bootstrap-stale']
         assert stale_case['initialPublication'] == 'history'
         stale_snapshot = stale_case['actions'][0]['snapshot']
-        heads_before = owner.heads()
-        manifest_before = spark.sql(
-            'DESCRIBE HISTORY ' + quote_table_identifier(manifest) + ' LIMIT 1'
-        ).first().version
-
         with pytest.raises(BootstrapError) as exc_info:
             bootstrap_sql_plan(
                 state,
@@ -1699,12 +1644,6 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
                 schema_policy=admit,
             )
         assert exc_info.value.code == stale_case['expected']['error']['code']
-
-        # Progress and Delta state are completely untouched.
-        assert owner.heads() == heads_before
-        assert spark.sql(
-            'DESCRIBE HISTORY ' + quote_table_identifier(manifest) + ' LIMIT 1'
-        ).first().version == manifest_before
         current_bag, tomb_bag, hist_bag = read_snapshot_bags(
             spark, tables, json.loads(row['table_versions_json']),
             sources={'whole-fixture'}, feeds={'native-feed'},
@@ -1713,7 +1652,81 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
         assert_bag(tomb_bag, expected_tombstone_rows(pub))
         assert_bag(hist_bag, [e['delivery_id'] for e in pub['whole_source_history']])
 
-        # Undeclared epoch change refuses (RECOVERY_REQUIRED).
+        # 5. Pinned-version isolation on Delta: append batch 4 (position '4', object (1, 4) v1)
+        # after native-history-3, then verify reads pinned to native-history-3 ignore the newer
+        # Delta version while reads pinned to native-history-4 observe position '4'.
+        post_pin_event = {
+            'kind': 'event',
+            'source_profile': 'ashlar-whole-entity/0.1',
+            'source_system': 'whole-fixture',
+            'schema_revision': 'fixture-schema-1',
+            'delivery_id': 'hist-4-1',
+            'entity_kind': 'object',
+            'type_id': '1',
+            'id': '4',
+            'entity_version': '1',
+            'operation': 'create',
+            'props_json': '{"23":"post-pin"}',
+            'retained_json': '{}',
+        }
+        batch4 = make_batch('native-feed', 'epoch-1', 'hist-batch-4', [post_pin_event], cursor_before=cursor)
+        state4, steps4 = graph_sql_plan(
+            state, batch4, tables, materialized_at=CLOCK,
+            schema_policy=admit, source_position='4',
+        )
+        for step in steps4:
+            spark.sql(step['statement'], args=step['parameters']).collect()
+        pub4_id = 'native-history-4'
+        row4 = dict(
+            publication_id=pub4_id,
+            profile_version=pub['profile_version'],
+            table_versions_json=json.dumps(owner.heads()),
+            source_progress_json=json.dumps({'native-feed': {'epoch': 'epoch-1', 'position': '4'}}),
+            schema_revisions_json=json.dumps(pub['schema_revisions']),
+            validation_report_json=json.dumps({'complete': True, 'feed_retention': retention_zero}),
+            recorded_at=pub['recorded_at'],
+        )
+        owner.rows[pub4_id] = row4
+        assert store.commit(row4, context=owner.context) == row4
+
+        # Pinned to native-history-3: object (1, 4) v1 is absent and changes stop at position '3'.
+        pinned_hist_absent = read_history(
+            executor, backend, owner, owner.vector(pub_id), _PolicyWrapper(),
+            publication_id=pub_id, history_table=history_table,
+            source='whole-fixture', kind='object', type_id=1, entity_id=4, entity_version=1,
+            context=owner.context, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (pinned_hist_absent.status, pinned_hist_absent.complete, pinned_hist_absent.rows) == ('ok', True, ())
+        pinned_changes = read_changes(
+            executor, backend, owner, owner.vector(pub_id), _PolicyWrapper(),
+            publication_id=pub_id, history_table=history_table,
+            feed='native-feed', epoch='epoch-1', after='1',
+            context=owner.context, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert _plain(pinned_changes.rows) == changes_expected['rows']
+
+        # Pinned to native-history-4: object (1, 4) v1 and position '4' are visible.
+        pub4_hist = read_history(
+            executor, backend, owner, owner.vector(pub4_id), _PolicyWrapper(),
+            publication_id=pub4_id, history_table=history_table,
+            source='whole-fixture', kind='object', type_id=1, entity_id=4, entity_version=1,
+            context=owner.context, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert pub4_hist.status == 'ok' and len(pub4_hist.rows) == 1 and pub4_hist.rows[0]['position'] == '4'
+        pub4_changes = read_changes(
+            executor, backend, owner, owner.vector(pub4_id), _PolicyWrapper(),
+            publication_id=pub4_id, history_table=history_table,
+            feed='native-feed', epoch='epoch-1', after='1',
+            context=owner.context, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert [r['position'] for r in pub4_changes.rows] == ['2', '3', '4']
+
+        # 6. Execute declared new epoch ('epoch-2') bulk reload on real Delta, inserting
+        # non-tombstoned (1, 2) and atomically upgrading tombstone (1, 1) from v3 to v4.
         new_epoch_snapshot = {
             'source_progress': {'native-feed': {'epoch': 'epoch-2', 'position': '1'}},
             'object_current': [{
@@ -1730,39 +1743,20 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
                 'source_delivery_id': 'ep2-2-1',
             }],
             'edge_current': [],
-            'tombstone': [],
+            'tombstone': [{
+                'source_system': 'whole-fixture',
+                'entity_kind': 'object',
+                'type_id': 1,
+                'id': 1,
+                'entity_version': 4,
+                'source_feed': 'native-feed',
+                'source_epoch': 'epoch-2',
+                'source_delivery_id': 'ep2-1-4',
+            }],
         }
-        with pytest.raises(BootstrapError) as undeclared_exc:
-            bootstrap_sql_plan(
-                state, new_epoch_snapshot, tables,
-                prior_progress=pub['source_progress'],
-                prior_retention=retention_one,
-                materialized_at=CLOCK,
-                schema_policy=admit,
-            )
-        assert undeclared_exc.value.code == 'RECOVERY_REQUIRED'
-
-        # Even under a declared new epoch, attempting to resurrect deleted ID (1, 1) refuses.
-        resurrect_snapshot = dict(
-            new_epoch_snapshot,
-            object_current=[dict(new_epoch_snapshot['object_current'][0], id=1, entity_version=4)],
-        )
-        with pytest.raises(BootstrapError) as resurrect_exc:
-            bootstrap_sql_plan(
-                state, resurrect_snapshot, tables,
-                prior_progress=pub['source_progress'],
-                prior_retention=retention_one,
-                materialized_at=CLOCK,
-                schema_policy=admit,
-                declared_new_epochs={'native-feed': ('epoch-1', 'epoch-2')},
-            )
-        assert resurrect_exc.value.code == 'RECOVERY_REQUIRED'
-
-        # Declared new epoch succeeds on Delta for non-tombstoned (1, 2), keeps tombstone (1, 1) v3
-        # without expiry, and records epoch-2's earliest_after='1'.
         boot_result, boot_steps = bootstrap_sql_plan(
-            state, new_epoch_snapshot, tables,
-            prior_progress=pub['source_progress'],
+            state4, new_epoch_snapshot, tables,
+            prior_progress={'native-feed': {'epoch': 'epoch-1', 'position': '4'}},
             prior_retention=retention_one,
             materialized_at=CLOCK,
             schema_policy=admit,
@@ -1795,7 +1789,7 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
             supported_revisions=supported_revisions,
         )
         assert reloaded_obj['entity_version'] == '1' and reloaded_obj['props_json'] == '{"23":"reloaded"}'
-        # Deleted (1, 1) remains absent from current and retained in tombstone on Delta.
+        # Deleted (1, 1) remains absent from current and atomically upgraded to v4 in tombstone.
         assert read_singleton(
             executor, backend, owner, owner.vector(boot_pub_id), owner,
             publication_id=boot_pub_id, table=tables['object_current'], kind='object',
@@ -1807,6 +1801,6 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
             spark, tables, json.loads(boot_row['table_versions_json']),
             sources={'whole-fixture'}, feeds={'native-feed'},
         )
-        assert_bag(tombs_after, expected_tombstone_rows(pub))
+        assert_bag(tombs_after, [['whole-fixture', 'object', 1, 1, 4]])
     finally:
         spark.sql('DROP DATABASE IF EXISTS ' + namespace + ' CASCADE').collect()

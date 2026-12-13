@@ -307,6 +307,28 @@ class HistoryReadTest(unittest.TestCase):
             ('recovery_required', 'HISTORY_EXPIRED', (), False),
         )
 
+        # Position-less history row (no source_position recorded) must return HISTORY_EXPIRED
+        # both when earliest_after > 0 and when earliest_after == 0.
+        no_pos_row = _history_row(include_position=False)
+        for report in (
+            {'complete': True, 'feed_retention': {'native-feed': {'epoch': 'epoch-1', 'earliest_after': '1'}}},
+            {'complete': True, 'feed_retention': {'native-feed': {'epoch': 'epoch-1', 'earliest_after': '0'}}},
+        ):
+            res_no_pos = read_history(
+                _Executor(pins, [no_pos_row]),
+                _Backend(validation_report=report),
+                pins, _vector(), _Policy(),
+                publication_id='native-history-3', history_table=HISTORY_TABLE,
+                source=SOURCE, kind='object', type_id=1, entity_id=1, entity_version=1,
+                context='authorized',
+                supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            )
+            self.assertEqual(
+                (res_no_pos.status, res_no_pos.code, res_no_pos.rows, res_no_pos.complete),
+                ('recovery_required', 'HISTORY_EXPIRED', (), False),
+            )
+
         # Missing row when earliest_after > 0 -> cannot prove absence -> HISTORY_EXPIRED.
         executor_missing = _Executor(pins, [])
         res_missing = read_history(

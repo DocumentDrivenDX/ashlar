@@ -166,7 +166,7 @@ def graph_sql_plan(prior, batch, tables, *, materialized_at, schema_policy, sche
 def bootstrap_sql_plan(prior, snapshot, tables, *, prior_progress, prior_retention=None,
                        materialized_at, schema_policy, declared_new_epochs=None,
                        batch_id='bootstrap', lookup_hash_profile='sha256-json-v1'):
-    """Plan validated bulk bootstrap Delta SQL without mutating retained tombstones or history."""
+    """Plan validated bulk bootstrap Delta SQL; preserves history and atomically merges delete markers without deleting any tombstone."""
     if type(lookup_hash_profile) is not str or lookup_hash_profile not in ('sha256-json-v1', 'spark-xxhash64-typed-key/0.1'):
         raise ValueError('Closed current lookup-hash profile required')
     if set(tables) != TABLES or len(set(tables.values())) != 4:
@@ -277,32 +277,6 @@ def bootstrap_sql_plan(prior, snapshot, tables, *, prior_progress, prior_retenti
                hash_typed_field=typed if lookup_hash_profile == 'spark-xxhash64-typed-key/0.1' else None)
 
     if result.tombstone_rows:
-        upgraded_tomb_keys = sorted(
-            {(item['source_system'], item['entity_kind'], item['type_id'], item['id'])
-             for item in result.tombstone_rows
-             if any(k.source == item['source_system'] and k.kind == item['entity_kind']
-                    and k.type_id == item['type_id'] and k.id == item['id']
-                    for k in prior.tombstones)}
-        )
-        if upgraded_tomb_keys:
-            if typed_json_staging:
-                tkeys = [{'source_system': s, 'entity_kind': k, 'type_id': t, 'id': i}
-                         for s, k, t, i in upgraded_tomb_keys]
-                tkey_schema = 'ARRAY<STRUCT<source_system:STRING,entity_kind:STRING,type_id:BIGINT,id:BIGINT>>'
-                t_type, t_id = 's.type_id', 's.id'
-            else:
-                tkeys = [{'source_system': s, 'entity_kind': k, 'type_id': str(t), 'id': str(i)}
-                         for s, k, t, i in upgraded_tomb_keys]
-                tkey_schema = 'ARRAY<STRUCT<source_system:STRING,entity_kind:STRING,type_id:STRING,id:STRING>>'
-                t_type, t_id = 'cast(s.type_id AS BIGINT)', 'cast(s.id AS BIGINT)'
-            steps.append({
-                'statement': (
-                    'MERGE INTO ' + quoted['tombstone'] + " t USING (SELECT k.* FROM (SELECT explode(from_json(:keys,'"
-                    + tkey_schema + "')) k)) s ON t.source_system=s.source_system AND t.entity_kind=s.entity_kind "
-                    'AND t.type_id=' + t_type + ' AND t.id=' + t_id + ' WHEN MATCHED THEN DELETE'
-                ),
-                'parameters': {'keys': json.dumps(tkeys, separators=(',', ':'))},
-            })
         tomb_rows = []
         for item in result.tombstone_rows:
             tomb_rows.append({
@@ -316,6 +290,36 @@ def bootstrap_sql_plan(prior, snapshot, tables, *, prior_progress, prior_retenti
                 'source_cursor_json': cursor_for(item['source_feed']),
                 'source_delivery_id': item['source_delivery_id'],
             })
-        insert('tombstone', tomb_rows, numeric)
+        tomb_fields = (
+            'source_system', 'entity_kind', 'type_id', 'id', 'entity_version',
+            'source_feed', 'source_epoch', 'source_cursor_json', 'source_delivery_id',
+        )
+        tomb_def = 'ARRAY<STRUCT<' + ','.join(
+            f + ':' + ('BIGINT' if typed_json_staging and f in numeric else 'STRING')
+            for f in tomb_fields
+        ) + '>>'
+        tomb_select = ','.join(
+            ('r.' + f + ' AS ' + f) if (typed_json_staging and f in numeric)
+            else ('cast(r.' + f + ' AS ' + numeric.get(f, 'STRING') + ') AS ' + f)
+            for f in tomb_fields
+        )
+        # Single atomic Delta MERGE inserts new tombstones and monotonically upgrades
+        # existing ones without ever deleting a delete marker.
+        steps.append({
+            'statement': (
+                'MERGE INTO ' + quoted['tombstone'] + ' t USING ('
+                'SELECT ' + tomb_select
+                + " FROM (SELECT explode(from_json(:rows,'" + tomb_def + "')) r)"
+                ') s ON t.source_system=s.source_system AND t.entity_kind=s.entity_kind '
+                'AND t.type_id=s.type_id AND t.id=s.id '
+                'WHEN MATCHED AND s.entity_version>t.entity_version THEN UPDATE SET '
+                'entity_version=s.entity_version,source_feed=s.source_feed,'
+                'source_epoch=s.source_epoch,source_cursor_json=s.source_cursor_json,'
+                'source_delivery_id=s.source_delivery_id '
+                'WHEN NOT MATCHED THEN INSERT (' + ','.join(tomb_fields) + ') '
+                'VALUES (' + ','.join('s.' + f for f in tomb_fields) + ')'
+            ),
+            'parameters': {'rows': json.dumps(tomb_rows, separators=(',', ':'))},
+        })
 
     return (result, steps)

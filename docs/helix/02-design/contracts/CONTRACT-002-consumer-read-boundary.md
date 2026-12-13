@@ -419,19 +419,21 @@ Store failure after authorization is unavailable; unsupported delegation is
 unsupported/DELEGATION_UNSUPPORTED. It MUST NOT fall back to a service principal.
 Count, paging, policy and progress changes require a new profile revision.
 
-Retention lower bound is the earliest supported after-position, inclusive,
-recorded per feed and epoch in the manifest's `validation_report.feed_retention`
-(2026-12-12 owner decision, PRD Q10; actual retention periods remain undecided).
-Current read policy MAY monotonically tighten (raise) that lower bound without
-mutating the immutable publication, and MUST NOT lower it below the manifest's
-recorded bound. A `changes` request with `after` below the effective lower bound
-returns `recovery_required/HISTORY_EXPIRED` with empty rows and `complete: false`,
-not an empty complete answer. A `history` request whose evidence lies at or below
-that lower bound, or cannot be proved absent when history has expired, likewise
-returns `recovery_required/HISTORY_EXPIRED`. Per the 2026-12-12 owner decision
-(PRD Q3), `history` and `changes` reads use the reader's current permissions at
-read time (no historical access rules). Lists, counts, work limits, waiting,
-hidden rows and cursors remain open (PRD Q11).
+Per the 2026-12-12 owner decision (PRD Q10), each feed records its earliest
+readable point (actual retention periods remain undecided), and per the
+2026-12-12 owner decision (PRD Q3), `history` and `changes` reads use the
+reader's current permissions at read time (no historical access rules). As
+implementation choices in this profile: the per-feed inclusive `after` lower
+bound is stored in `validation_report.feed_retention`; current read policy may
+monotonically raise that floor without mutating the immutable publication (and
+must not lower it below the manifest bound); a `changes` request with `after`
+below the effective lower bound returns `recovery_required/HISTORY_EXPIRED` with
+empty rows and `complete: false`; and a `history` request whose evidence is
+position-less, lies at or below that lower bound, or cannot be proved absent
+when `earliest_after > 0` likewise returns `recovery_required/HISTORY_EXPIRED`.
+Late events and snapshot visibility (PRD Q3), actual retention periods (PRD Q10),
+and lists, counts, work limits, waiting, hidden rows and cursors (PRD Q11)
+remain open.
 
 ## Error Semantics
 
