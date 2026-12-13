@@ -30,6 +30,12 @@ from ashlar.manifest import (
 from ashlar.native import NativeBackend, SQLResult, quote_table_identifier
 from ashlar.outbox import OutboxError, OutboxTransaction, apply_outbox_transactions
 from ashlar.publisher import publish_batch
+from ashlar.read_api import (
+    InjectedReadPolicy,
+    ReadContext,
+    StoreUnavailableError,
+    execute_read,
+)
 from ashlar.recovery import RecoveryError, recover_whole_entity_state
 from ashlar.singleton import read_singleton
 from ashlar.source import jsonl_batches, records_digest
@@ -1804,3 +1810,248 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
         assert_bag(tombs_after, [['whole-fixture', 'object', 1, 1, 4]])
     finally:
         spark.sql('DROP DATABASE IF EXISTS ' + namespace + ' CASCADE').collect()
+
+
+@contextmanager
+def _graph_installation(spark, tmp_path, namespace, corpus):
+    """Create an isolated local Delta installation seeded with the `graph` publication."""
+    pub = corpus['publications']['graph']
+    pub_id = pub['publication_id']
+    install_root = tmp_path / namespace
+    install_root.mkdir(parents=True, exist_ok=True)
+    spark.sql('CREATE DATABASE ' + namespace).collect()
+    try:
+        columns = fixture_columns(ROOT)
+        tables = {role: 'spark_catalog.' + namespace + '.' + role for role in columns}
+        manifest = 'spark_catalog.' + namespace + '.manifest'
+        baseline = (ROOT / 'sql/ashlar-delta-v03/01-baseline.sql').read_text()
+        for role, source_name in BASELINE_TABLES:
+            qualified = manifest if role == 'manifest' else tables[role]
+            create_baseline_table(spark, qualified, baseline, source_name,
+                                  str(install_root / role), prove_refusals=False)
+        history_table = tables['whole_source_history']
+        spark.sql(
+            'CREATE TABLE ' + quote_table_identifier(history_table) + ' ('
+            + ','.join(col + ' ' + kind for col, kind in columns['whole_source_history'])
+            + ") USING DELTA LOCATION '" + str(install_root / 'whole_source_history') + "'"
+        ).collect()
+
+        owner = LocalFixtureCustody(spark, install_root, tables)
+        executor = SparkExecutor(spark)
+        manifest_uuid = spark.sql('DESCRIBE DETAIL ' + quote_table_identifier(manifest)).first().id
+        store = DeltaManifestStore(executor, owner, manifest, manifest_uuid)
+        schemas = {tables[r]: columns[r] for r in columns}
+        backend = NativeBackend(executor, owner, manifest, manifest_uuid, schemas)
+
+        def admit(change):
+            if change.feed != 'native-feed' or change.state.key.source != 'whole-fixture':
+                raise PermissionError('Source authority mismatch')
+            if change.state.schema_revision not in corpus['supportedRevisions']['whole-fixture']:
+                raise PermissionError('Unsupported fixture revision')
+
+        events = _events_from_publication(pub)
+        batch = make_batch('native-feed', 'epoch-1', 'graph-1', events)
+        state, steps = graph_sql_plan(empty_state(), batch, tables, materialized_at=CLOCK, schema_policy=admit)
+        for step in steps:
+            spark.sql(step['statement'], args=step['parameters']).collect()
+
+        row = dict(
+            publication_id=pub_id,
+            profile_version=pub['profile_version'],
+            table_versions_json=json.dumps(owner.heads()),
+            source_progress_json=json.dumps(pub['source_progress']),
+            schema_revisions_json=json.dumps(pub['schema_revisions']),
+            validation_report_json='{"complete":true}',
+            recorded_at=pub['recorded_at'],
+        )
+        owner.expected_by_pub[pub_id] = pub
+        owner.batches_by_pub[pub_id] = (batch,)
+        owner.rows[pub_id] = row
+        assert store.commit(row, context=owner.context) == row
+
+        yield {
+            'pub': pub,
+            'pub_id': pub_id,
+            'tables': tables,
+            'owner': owner,
+            'executor': executor,
+            'store': store,
+            'backend': backend,
+            'state': state,
+            'batch': batch,
+            'admit': admit,
+            'supported_revisions': {'whole-fixture': corpus['supportedRevisions']['whole-fixture']},
+        }
+    finally:
+        spark.sql('DROP DATABASE IF EXISTS ' + namespace + ' CASCADE').collect()
+
+
+def _assert_read_case_result(result, expected, case_id):
+    assert result.status == expected['status'], case_id
+    assert result.code == expected.get('code'), case_id
+    assert result.complete is expected['complete'], case_id
+    assert result.publication_id == expected.get('publication_id'), case_id
+    assert _plain(result.source_progress) == expected['source_progress'], case_id
+    assert _plain(result.rows) == expected['rows'], case_id
+
+
+def _policy_from_setup(owner, setup, *, cursor_secret=None):
+    cursor_bindings = None
+    if 'cursorContext' in setup:
+        cursor_bindings = {'fixture-cursor': setup['cursorContext']}
+    return InjectedReadPolicy(
+        bind_descriptor_fn=owner.bind_descriptor,
+        authorize_row_fn=owner.authorize_row,
+        delegation_supported=setup.get('delegationSupported', True),
+        operation_allowed=setup.get('operationAllowed', True),
+        hidden_identities=setup.get('hiddenIdentities', ()),
+        hidden_properties=setup.get('hiddenProperties', ()),
+        continuation_supported=setup.get('continuationSupported', False),
+        cursor_bindings=cursor_bindings,
+        cursor_secret=cursor_secret,
+    )
+
+
+def _read_context_from_request(req, custody_context):
+    ctx = req['context']
+    return ReadContext(
+        principal=ctx['principal'],
+        policy_revision=ctx['policyRevision'],
+        custody_context=custody_context,
+    )
+
+
+def test_native_list_count_and_work_cap(native, tmp_path):
+    """READ-list-cap, READ-count, READ-related-count, READ-work-cap on real local Delta."""
+    spark = native['spark']
+    corpus = load_corpus()
+    read_cases = {c['id']: c for c in corpus['readCases']}
+
+    with _graph_installation(spark, tmp_path, 'native_list_count_conformance', corpus) as env:
+        pub_id = env['pub_id']
+        owner, executor, backend = env['owner'], env['executor'], env['backend']
+        tables, store = env['tables'], env['store']
+        supported_revisions = env['supported_revisions']
+
+        for case_id in ('READ-list-cap', 'READ-count', 'READ-related-count', 'READ-work-cap'):
+            case = read_cases[case_id]
+            assert case['publication'] == 'graph'
+            req = case['request']
+            policy = _policy_from_setup(owner, case.get('setup', {}))
+            result = execute_read(
+                executor, backend, owner, owner.vector(pub_id), policy,
+                publication_id=pub_id,
+                tables=tables,
+                operation=req['operation'],
+                args=req['args'],
+                limit=req['limit'],
+                work_limit=req['workLimit'],
+                wait_ms=req['waitMs'],
+                minimum_progress=req['minimumProgress'],
+                context=_read_context_from_request(req, owner.context),
+                supported_profiles=[corpus['tableProfile']],
+                supported_revisions=supported_revisions,
+            )
+            _assert_read_case_result(result, case['expected'], case_id)
+            if case_id == 'READ-list-cap':
+                assert result.cursor is None
+
+        # Verify continuation pagination over real Delta returns complete sequence across two pages.
+        cont_policy = _policy_from_setup(owner, {'continuationSupported': True}, cursor_secret=b'local-delta-key')
+        ctx = ReadContext('reader', 'policy1', custody_context=owner.context)
+        page1 = execute_read(
+            executor, backend, owner, owner.vector(pub_id), cont_policy,
+            publication_id=pub_id, tables=tables, operation='list',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'equals': {}},
+            limit=1, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert page1.status == 'incomplete' and page1.code == 'RESULT_LIMIT' and page1.cursor is not None
+        assert [r['id'] for r in page1.rows] == [1]
+
+        page2 = execute_read(
+            executor, backend, owner, owner.vector(pub_id), cont_policy,
+            publication_id=pub_id, tables=tables, operation='list',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'equals': {}},
+            limit=1, work_limit=1000, wait_ms=0, minimum_progress={},
+            cursor=page1.cursor, context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert page2.status == 'ok' and page2.complete is True and page2.cursor is None
+        assert [r['id'] for r in page2.rows] == [3]
+
+        # Publish a second publication adding missing/null/string objects on Delta, then verify
+        # missing/null/string group ordering on pub2 while pub1 remains pinned and isolated.
+        extra_events = [
+            {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'graph-a4-missing',
+                'entity_kind': 'object',
+                'type_id': '1',
+                'id': '4',
+                'entity_version': '1',
+                'operation': 'create',
+                'props_json': '{}',
+                'retained_json': '{}',
+            },
+            {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'graph-a5-null',
+                'entity_kind': 'object',
+                'type_id': '1',
+                'id': '5',
+                'entity_version': '1',
+                'operation': 'create',
+                'props_json': '{"23":null}',
+                'retained_json': '{}',
+            },
+        ]
+        batch2 = make_batch('native-feed', 'epoch-1', 'graph-count-2', extra_events, cursor_before=env['batch'].cursor_after)
+        _state2, steps2 = graph_sql_plan(env['state'], batch2, tables, materialized_at=CLOCK, schema_policy=env['admit'])
+        for step in steps2:
+            spark.sql(step['statement'], args=step['parameters']).collect()
+        pub2_id = 'native-graph-count-2'
+        row2 = dict(
+            publication_id=pub2_id,
+            profile_version=env['pub']['profile_version'],
+            table_versions_json=json.dumps(owner.heads()),
+            source_progress_json=json.dumps({'native-feed': {'epoch': 'epoch-1', 'position': '3'}}),
+            schema_revisions_json=json.dumps(env['pub']['schema_revisions']),
+            validation_report_json='{"complete":true}',
+            recorded_at=env['pub']['recorded_at'],
+        )
+        owner.rows[pub2_id] = row2
+        assert store.commit(row2, context=owner.context) == row2
+
+        pub2_count = execute_read(
+            executor, backend, owner, owner.vector(pub2_id), _policy_from_setup(owner, {}),
+            publication_id=pub2_id, tables=tables, operation='count',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'groupProperty': '23'},
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert pub2_count.status == 'ok' and pub2_count.complete is True
+        assert _plain(pub2_count.rows) == [
+            {'missing': True, 'count': 1},
+            {'group': None, 'count': 1},
+            {'group': 'alpha', 'count': 2},
+        ]
+
+        # Pinned read on pub1 remains completely isolated from pub2's Delta appends.
+        pinned_pub1_count = execute_read(
+            executor, backend, owner, owner.vector(pub_id), _policy_from_setup(owner, {}),
+            publication_id=pub_id, tables=tables, operation='count',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'groupProperty': '23'},
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert _plain(pinned_pub1_count.rows) == read_cases['READ-count']['expected']['rows']

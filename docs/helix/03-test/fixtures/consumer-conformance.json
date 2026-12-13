@@ -1854,8 +1854,8 @@
         "US-003-AC6",
         "QUERY-06"
       ],
-      "status": "not built",
-      "missingFeature": "No native whole-entity filtered list read with explicit limit/RESULT_LIMIT cap over object_current (AshlarTarget.stream enforces max_rows/StreamLimitReached for Weft-compiled paged reads only).",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_list_count_and_work_cap",
       "publication": "graph",
       "setup": {
         "continuationSupported": false
@@ -1905,8 +1905,8 @@
         "US-003-AC6",
         "QUERY-06"
       ],
-      "status": "not built",
-      "missingFeature": "No native consumer grouped-count read over object_current with missing/null/string group semantics (Weft grouped count covers required non-null STRING fields on compiled UMF models only).",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_list_count_and_work_cap",
       "publication": "graph",
       "request": {
         "operation": "count",
@@ -1948,8 +1948,8 @@
         "US-003-AC6",
         "QUERY-06"
       ],
-      "status": "not built",
-      "missingFeature": "No native consumer related-property distinct-start grouped-count read over object_current/edge_current avoiding parallel-edge multiplication.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_list_count_and_work_cap",
       "publication": "graph",
       "request": {
         "operation": "count",
@@ -1996,8 +1996,8 @@
         "US-003-AC6",
         "QUERY-06"
       ],
-      "status": "not built",
-      "missingFeature": "No workLimit candidate-item budget or incomplete/WORK_LIMIT outcome in native or Weft read executors.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_list_count_and_work_cap",
       "publication": "graph",
       "request": {
         "operation": "count",

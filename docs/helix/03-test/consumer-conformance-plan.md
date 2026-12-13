@@ -126,7 +126,7 @@ every criterion claimed in the table below is covered by at least one case.
 | US-003-AC3 | `READ-parallel` | runs | Local Delta contract (`read_traverse`, 2-hop `paths` preserving edge identities) |
 | US-003-AC4 | `READ-cycle` | runs | Local Delta contract (`read_traverse`, fixed depth-2 cycle-bounded) |
 | US-003-AC5 | No fixture substitute | Platform feasibility | Target/runtime, corpus workload and query evidence |
-| US-003-AC6 | `READ-list-cap`, `READ-count`, `READ-related-count`, `READ-work-cap` | not built | Missing native list/count/work-limit reads |
+| US-003-AC6 | `READ-list-cap`, `READ-count`, `READ-related-count`, `READ-work-cap` | runs | Local Delta contract (`read_list`, `read_count`, `execute_read` with `RESULT_LIMIT` and `WORK_LIMIT`) |
 | US-003-AC7 | `READ-behind`, `READ-satisfied` | not built | Missing `minimumProgress`/`waitMs` readiness gate |
 | US-003-AC8 | `READ-empty`, `READ-denied`, `READ-outage`, `READ-delegation` | partial (2 runs, 2 not built) | Authorized empty & denied lookup run on local Delta; outage classification & delegation not built |
 | US-003-AC9 | `READ-policy-lookup`, `READ-policy-list`, `READ-policy-traverse`, `READ-policy-count`, `READ-policy-property`, `READ-cursor-policy` | not built | Missing row/property policy enforcement and native cursor-policy read boundary |
