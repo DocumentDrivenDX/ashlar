@@ -81,8 +81,13 @@ Canonical current, raw source, property journal, tombstone and derived roles are
 independent preservation obligations. Raw custody cannot be replaced by parsed
 current fields. Property-journal clustering must preserve source origin/version
 meaning; an experimental source-delivery layout cannot silently replace the
-selected position profile. Tombstones retain entity_version and latest-deletion
-fencing; no TTL or resurrection permission follows from a row's existence.
+selected position profile. Tombstones retain `entity_version` and latest-deletion fencing without expiry
+(2026-12-12 owner decision, PRD Q10); deleted IDs stay banned from reuse in this
+version (2026-12-12 owner decision, PRD Q3). Each feed records how far back it
+can be read (`earliest_after` per feed/epoch in `publication_manifest`'s
+`validation_report_json.feed_retention`); a bulk reload older than that lower
+bound or published feed progress in the same epoch refuses (`RECOVERY_REQUIRED`)
+unless a new epoch is declared. Actual retention periods remain open.
 
 Capacity/performance accounting MUST include nodes, current edges, independent
 raw/journal/tombstone roles, projections, staged inputs, logs, retained snapshots,
@@ -105,7 +110,7 @@ bounded graph releases do not qualify the full planning graph.
 | edge_current | source_system, rel_type_id, id | Canonical directed edge with independent identity and typed endpoints |
 | property_journal | Source-profile origin: feed/epoch/delivery ID/event ordinal for native records; explicit legacy scalar profile separately | Property-level evidence, missing/null flags, revision and direct raw origin reference |
 | source_record | source_feed, source_epoch, delivery_id | Complete exact transport envelope, cursor, kind and digest; preserves uninterpreted content |
-| tombstone | source_system, entity_kind, type_id, id | Highest accepted deletion version; no TTL inferred |
+| tombstone | source_system, entity_kind, type_id, id | Highest accepted deletion version; kept without expiry and deleted IDs stay banned from reuse in this version (2026-12-12 owner decision) |
 | publication_manifest | publication_id | One immutable descriptor of all exact table versions and source progress |
 | adjacency_forward / adjacency_reverse | source_system, rel_type_id, edge_id | Optional narrow endpoint access; independent edge identity retained |
 | degree_summary | source_system, type_id, id, rel_type_id, direction | Optional independent-edge counts at the same structural boundary |

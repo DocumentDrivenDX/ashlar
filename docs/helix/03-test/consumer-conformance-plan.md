@@ -33,7 +33,7 @@ requirements stay visible until implemented.
 | Level | Coverage target | Gate |
 | --- | --- | --- |
 | Fixture validation | Unique case IDs, native identities/events, valid `"runs"`/`"not built"` statuses, existing named tests, and every claimed criterion covered (`tests/test_consumer_conformance_corpus.py`) | Every PR (no Spark) |
-| Local Delta contract | Executable publication, singleton and bounded 1-/2-hop traversal cases on real local Delta (`tests/test_native_whole_entity_delta_conformance.py`) | Before boundary conformance claim |
+| Local Delta contract | Executable publication, stale bulk bootstrap refusal, singleton, bounded 1-/2-hop traversal, history, changes-since and expired-history cases on real local Delta (`tests/test_native_whole_entity_delta_conformance.py`) | Before boundary conformance claim |
 | Platform integration | Real catalog publication failure/recovery, Unity Catalog policy delegation and progress visibility | Before Databricks support claim |
 | Query feasibility | Workload, plans, runtime and measurements for US-003-AC5 | Before performance acceptance |
 
@@ -115,10 +115,10 @@ every criterion claimed in the table below is covered by at least one case.
 | --- | --- | --- | --- |
 | US-004-AC1 | `PUB-replay`, `PUB-delivery-conflict` | runs | Local Delta contract; production catalog/ACK separately |
 | US-004-AC2 | `PUB-stale`, `PUB-version-conflict`, `PUB-delivery-conflict` | runs | Local Delta contract |
-| US-004-AC3 | `PUB-delete-carrier`, `PUB-delete-replay`, `PUB-recreation`, `PUB-bootstrap-stale` | partial (3 runs, 1 not built) | Local Delta contract; safe bulk bootstrap API (PRD Q10) |
+| US-004-AC3 | `PUB-delete-carrier`, `PUB-delete-replay`, `PUB-recreation`, `PUB-bootstrap-stale` | runs | Local Delta contract (`plan_apply`, `plan_bootstrap`, `bootstrap_sql_plan`); actual retention periods open (PRD Q10) |
 | US-004-AC4 | `PUB-revision` | runs | Local Delta contract |
 | US-004-AC5 | `PUB-interruption`, `PUB-recovery` | runs | Local Delta contract (`DeltaAttemptStore` + `DurablePublisher` + `DeltaManifestStore`) |
-| US-004-AC6 | `READ-history`, `READ-changes`, `READ-expired` | not built | Missing `read_history`, `read_changes` and history retention lower bound |
+| US-004-AC6 | `READ-history`, `READ-changes`, `READ-expired` | runs | Local Delta contract (`read_history`, `read_changes`, per-feed `earliest_after` lower bound); actual retention periods open (PRD Q10) |
 | US-004-AC7 | `PUB-endpoint`, `PUB-gap`, `PUB-authority` | runs | Local Delta contract (`plan_apply`, `recover_whole_entity_state`, `apply_outbox_transactions`) |
 | US-004-AC8 | `PUB-independent-feeds` | runs | Local Delta contract; protected source ACK & source-time instrumentation separately |
 | US-003-AC1 | `READ-two-hop` | runs | Local Delta contract (`read_traverse`, 2-hop `nodes`) |
@@ -130,14 +130,15 @@ every criterion claimed in the table below is covered by at least one case.
 | US-003-AC7 | `READ-behind`, `READ-satisfied` | not built | Missing `minimumProgress`/`waitMs` readiness gate |
 | US-003-AC8 | `READ-empty`, `READ-denied`, `READ-outage`, `READ-delegation` | partial (2 runs, 2 not built) | Authorized empty & denied lookup run on local Delta; outage classification & delegation not built |
 | US-003-AC9 | `READ-policy-lookup`, `READ-policy-list`, `READ-policy-traverse`, `READ-policy-count`, `READ-policy-property`, `READ-cursor-policy` | not built | Missing row/property policy enforcement and native cursor-policy read boundary |
-| US-003-AC10 | `READ-changes`, `READ-expired` | not built | Missing `read_changes` and history retention lower bound |
+| US-003-AC10 | `READ-changes`, `READ-expired` | runs | Local Delta contract (`read_changes` + per-feed `earliest_after` lower bound); actual retention periods open (PRD Q10) |
 
 The existing story requirements remain authoritative. Additional native rules
 (`PUB-replace-absent`, `PUB-delivery-conflict`, `PUB-delete-carrier`) also run
 on local Delta. These cases exercise specific examples; they do not exhaust
 each criterion. Complete boundary coverage still requires the not-built read
-operations, bulk bootstrap reconciliation (PRD Q10), policy/delegation proof
-(PRD Q11), and platform integration evidence on Databricks.
+operations (lists, counts, work limits, waiting, hidden rows, cursors — PRD Q11),
+actual retention period decisions (PRD Q10/Q6), and platform integration
+evidence on Databricks.
 
 ## Implementation Order
 

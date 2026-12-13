@@ -22,7 +22,9 @@ import pytest
 
 from ashlar.apply import ApplyError, empty_state
 from ashlar.attempt_store import DeltaAttemptStore
+from ashlar.bootstrap import BootstrapError
 from ashlar.durable_publisher import DurablePublisher
+from ashlar.history_read import read_changes, read_history
 from ashlar.manifest import (
     DeltaManifestStore, ManifestError, bind_manifest_pins, manifest_pin_vector)
 from ashlar.native import NativeBackend, SQLResult, quote_table_identifier
@@ -33,7 +35,7 @@ from ashlar.singleton import read_singleton
 from ashlar.source import jsonl_batches, records_digest
 from ashlar.staging import batch_row
 from ashlar.traverse import read_traverse
-from ashlar_host.graph_sql import graph_sql_plan
+from ashlar_host.graph_sql import bootstrap_sql_plan, graph_sql_plan
 from ashlar_host.schema_rows import fixture_columns
 
 pytestmark = pytest.mark.spark
@@ -351,7 +353,11 @@ class LocalFixtureCustody:
         expected = self.expected_by_pub[publication_id]
         assert_bag(current, expected_current_rows(expected))
         assert_bag(tombstones, expected_tombstone_rows(expected))
-        assert_bag(history, expected['whole_source_history'])
+        expected_history = [
+            item['delivery_id'] if isinstance(item, dict) else item
+            for item in expected['whole_source_history']
+        ]
+        assert_bag(history, expected_history)
 
     @contextmanager
     def writer(self, table, uuid, context):
@@ -1395,5 +1401,412 @@ def test_native_bounded_traversal(native, tmp_path):
         assert _plain(pinned_pub2.rows) == [
             {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 3, 'id': 3},
         ]
+    finally:
+        spark.sql('DROP DATABASE IF EXISTS ' + namespace + ' CASCADE').collect()
+
+
+def _event_from_history_entry(entry):
+    ident = entry['identity']
+    event = {
+        'kind': 'event',
+        'source_profile': 'ashlar-whole-entity/0.1',
+        'source_system': ident['source_system'],
+        'schema_revision': entry['schema_revision'],
+        'delivery_id': entry['delivery_id'],
+        'entity_kind': ident['entity_kind'],
+        'type_id': str(ident['type_id']),
+        'id': str(ident['id']),
+        'entity_version': str(entry['entity_version']),
+        'operation': entry['operation'],
+        'props_json': entry['props_json'],
+        'retained_json': entry['retained_json'],
+    }
+    if ident['entity_kind'] == 'edge':
+        event['endpoints'] = [
+            {'type_id': str(ep['type_id']), 'id': str(ep['id'])}
+            for ep in entry['endpoints']
+        ]
+    return event
+
+
+def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
+    """READ-history, READ-changes, READ-expired and PUB-bootstrap-stale on real local Delta."""
+    spark = native['spark']
+    corpus = load_corpus()
+    pub = corpus['publications']['history']
+    pub_id = pub['publication_id']
+    pub_cases = {c['id']: c for c in corpus['publicationCases']}
+    read_cases = {c['id']: c for c in corpus['readCases']}
+
+    namespace = 'native_history_conformance'
+    install_root = tmp_path / 'history-installation'
+    install_root.mkdir(parents=True, exist_ok=True)
+    spark.sql('CREATE DATABASE ' + namespace).collect()
+    try:
+        columns = fixture_columns(ROOT)
+        tables = {role: 'spark_catalog.' + namespace + '.' + role for role in columns}
+        manifest = 'spark_catalog.' + namespace + '.manifest'
+        baseline = (ROOT / 'sql/ashlar-delta-v03/01-baseline.sql').read_text()
+        for role, source_name in BASELINE_TABLES:
+            qualified = manifest if role == 'manifest' else tables[role]
+            create_baseline_table(spark, qualified, baseline, source_name,
+                                  str(install_root / role), prove_refusals=False)
+        history_table = tables['whole_source_history']
+        spark.sql(
+            'CREATE TABLE ' + quote_table_identifier(history_table) + ' ('
+            + ','.join(col + ' ' + kind for col, kind in columns['whole_source_history'])
+            + ") USING DELTA LOCATION '" + str(install_root / 'whole_source_history') + "'"
+        ).collect()
+
+        owner = LocalFixtureCustody(spark, install_root, tables)
+        executor = SparkExecutor(spark)
+        manifest_uuid = spark.sql('DESCRIBE DETAIL ' + quote_table_identifier(manifest)).first().id
+        store = DeltaManifestStore(executor, owner, manifest, manifest_uuid)
+        schemas = {tables[r]: columns[r] for r in columns}
+        backend = NativeBackend(executor, owner, manifest, manifest_uuid, schemas)
+
+        def admit(change):
+            if change.feed != 'native-feed' or change.state.key.source != 'whole-fixture':
+                raise PermissionError('Source authority mismatch')
+            if change.state.schema_revision not in corpus['supportedRevisions']['whole-fixture']:
+                raise PermissionError('Unsupported fixture revision')
+
+        # Build the native-history-3 publication from its three contiguous lifecycle events
+        # (create v1 at pos 1, replace v2 at pos 2, delete v3 at pos 3).
+        state = empty_state()
+        cursor = '0'
+        applied_batches = []
+        for ordinal, entry in enumerate(pub['whole_source_history'], start=1):
+            batch = make_batch(
+                entry['feed'], entry['epoch'], 'hist-batch-' + str(ordinal),
+                [_event_from_history_entry(entry)], cursor_before=cursor,
+            )
+            cursor = batch.cursor_after
+            applied_batches.append(batch)
+            state, steps = graph_sql_plan(
+                state, batch, tables, materialized_at=CLOCK,
+                schema_policy=admit, source_position=entry['position'],
+            )
+            for step in steps:
+                spark.sql(step['statement'], args=step['parameters']).collect()
+
+        retention_zero = {'native-feed': {'epoch': 'epoch-1', 'earliest_after': '0'}}
+        row = dict(
+            publication_id=pub_id,
+            profile_version=pub['profile_version'],
+            table_versions_json=json.dumps(owner.heads()),
+            source_progress_json=json.dumps(pub['source_progress']),
+            schema_revisions_json=json.dumps(pub['schema_revisions']),
+            validation_report_json=json.dumps({'complete': True, 'feed_retention': retention_zero}),
+            recorded_at=pub['recorded_at'],
+        )
+        owner.expected_by_pub[pub_id] = pub
+        owner.batches_by_pub[pub_id] = tuple(applied_batches)
+        owner.rows[pub_id] = row
+        assert store.commit(row, context=owner.context) == row
+
+        supported_revisions = {'whole-fixture': corpus['supportedRevisions']['whole-fixture']}
+
+        class _PolicyWrapper:
+            def __init__(self, *, earliest_after=None, deny_row=False):
+                self.earliest_after = earliest_after
+                self.deny_row = deny_row
+                self.authorized = []
+
+            def bind_descriptor(self, descriptor, vector, context):
+                return owner.bind_descriptor(descriptor, vector, context)
+
+            def authorize_row(self, descriptor, table, rec, context):
+                owner.authorize_row(descriptor, table, rec, context)
+                self.authorized.append((table, dict(rec) if rec is not None else None))
+                if self.deny_row:
+                    raise PermissionError('Current policy denies historical row')
+
+            def feed_earliest_after(self, descriptor, feed, epoch, context):
+                return self.earliest_after
+
+        # 1. READ-history directly from consumer-conformance.json.
+        hist_case = read_cases['READ-history']
+        assert hist_case['publication'] == 'history'
+        hist_req = hist_case['request']
+        hist_ident = hist_req['args']['identity']
+        hist_policy = _PolicyWrapper()
+        hist_res = read_history(
+            executor, backend, owner, owner.vector(pub_id), hist_policy,
+            publication_id=pub_id,
+            history_table=history_table,
+            source=hist_ident['source_system'],
+            kind=hist_ident['entity_kind'],
+            type_id=hist_ident['type_id'],
+            entity_id=hist_ident['id'],
+            entity_version=hist_req['args']['entity_version'],
+            limit=hist_req['limit'],
+            work_limit=hist_req['workLimit'],
+            context=owner.context,
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        hist_expected = hist_case['expected']
+        assert hist_res.status == hist_expected['status']
+        assert hist_res.code == hist_expected.get('code')
+        assert hist_res.complete is hist_expected['complete']
+        assert hist_res.publication_id == hist_expected['publication_id']
+        assert _plain(hist_res.source_progress) == hist_expected['source_progress']
+        assert _plain(hist_res.rows) == hist_expected['rows']
+        assert len(hist_policy.authorized) == 1
+
+        # 2. READ-changes directly from consumer-conformance.json.
+        changes_case = read_cases['READ-changes']
+        assert changes_case['publication'] == 'history'
+        changes_req = changes_case['request']
+        changes_policy = _PolicyWrapper()
+        changes_res = read_changes(
+            executor, backend, owner, owner.vector(pub_id), changes_policy,
+            publication_id=pub_id,
+            history_table=history_table,
+            feed=changes_req['args']['feed'],
+            epoch=changes_req['args']['epoch'],
+            after=changes_req['args']['after'],
+            limit=changes_req['limit'],
+            work_limit=changes_req['workLimit'],
+            context=owner.context,
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        changes_expected = changes_case['expected']
+        assert changes_res.status == changes_expected['status']
+        assert changes_res.code == changes_expected.get('code')
+        assert changes_res.complete is changes_expected['complete']
+        assert changes_res.publication_id == changes_expected['publication_id']
+        assert _plain(changes_res.source_progress) == changes_expected['source_progress']
+        assert _plain(changes_res.rows) == changes_expected['rows']
+        assert len(changes_policy.authorized) == 2
+
+        # Current permissions rule (2026-12-12 owner decision, PRD Q3):
+        # - Unauthorized caller refuses before any SQL on both read_history and read_changes.
+        calls_before = len(executor.calls)
+        with pytest.raises(PermissionError, match='Denied'):
+            read_history(
+                executor, backend, owner, owner.vector(pub_id), _PolicyWrapper(),
+                publication_id=pub_id, history_table=history_table,
+                source=hist_ident['source_system'], kind=hist_ident['entity_kind'],
+                type_id=hist_ident['type_id'], entity_id=hist_ident['id'],
+                entity_version=hist_req['args']['entity_version'],
+                context=object(), supported_profiles=[corpus['tableProfile']],
+                supported_revisions=supported_revisions,
+            )
+        with pytest.raises(PermissionError, match='Denied'):
+            read_changes(
+                executor, backend, owner, owner.vector(pub_id), _PolicyWrapper(),
+                publication_id=pub_id, history_table=history_table,
+                feed=changes_req['args']['feed'], epoch=changes_req['args']['epoch'],
+                after=changes_req['args']['after'],
+                context=object(), supported_profiles=[corpus['tableProfile']],
+                supported_revisions=supported_revisions,
+            )
+        assert len(executor.calls) == calls_before
+
+        # - Current row policy denial refuses even for an earlier created version.
+        with pytest.raises(PermissionError, match='Current policy denies historical row'):
+            read_history(
+                executor, backend, owner, owner.vector(pub_id), _PolicyWrapper(deny_row=True),
+                publication_id=pub_id, history_table=history_table,
+                source=hist_ident['source_system'], kind=hist_ident['entity_kind'],
+                type_id=hist_ident['type_id'], entity_id=hist_ident['id'],
+                entity_version=1, context=owner.context,
+                supported_profiles=[corpus['tableProfile']],
+                supported_revisions=supported_revisions,
+            )
+
+        # 3. READ-expired directly from consumer-conformance.json (setup override without
+        # mutating native-history-3).
+        expired_case = read_cases['READ-expired']
+        assert expired_case['publication'] == 'history'
+        expired_req = expired_case['request']
+        expired_res = read_changes(
+            executor, backend, owner, owner.vector(pub_id),
+            _PolicyWrapper(earliest_after=expired_case['setup']['earliestAfter']),
+            publication_id=pub_id,
+            history_table=history_table,
+            feed=expired_req['args']['feed'],
+            epoch=expired_req['args']['epoch'],
+            after=expired_req['args']['after'],
+            limit=expired_req['limit'],
+            work_limit=expired_req['workLimit'],
+            context=owner.context,
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        expired_expected = expired_case['expected']
+        assert expired_res.status == expired_expected['status']
+        assert expired_res.code == expired_expected['code']
+        assert expired_res.complete is expired_expected['complete']
+        assert expired_res.publication_id == expired_expected['publication_id']
+        assert _plain(expired_res.source_progress) == expired_expected['source_progress']
+        assert _plain(expired_res.rows) == expired_expected['rows']
+
+        # Also prove manifest-recorded per-feed earliest_after='1' enforces HISTORY_EXPIRED
+        # directly on Delta without any policy override (and a looser policy '0' cannot weaken it).
+        bounded_pub_id = 'native-history-3-bounded'
+        retention_one = {'native-feed': {'epoch': 'epoch-1', 'earliest_after': '1'}}
+        bounded_row = dict(
+            row,
+            publication_id=bounded_pub_id,
+            validation_report_json=json.dumps({'complete': True, 'feed_retention': retention_one}),
+        )
+        owner.rows[bounded_pub_id] = bounded_row
+        assert store.commit(bounded_row, context=owner.context) == bounded_row
+
+        manifest_expired = read_changes(
+            executor, backend, owner, owner.vector(bounded_pub_id),
+            _PolicyWrapper(earliest_after='0'),
+            publication_id=bounded_pub_id, history_table=history_table,
+            feed='native-feed', epoch='epoch-1', after='0',
+            context=owner.context, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (manifest_expired.status, manifest_expired.code, manifest_expired.complete, manifest_expired.rows) == (
+            'recovery_required', 'HISTORY_EXPIRED', False, (),
+        )
+        # Inclusive boundary: after='1' == earliest_after='1' still succeeds on bounded manifest.
+        manifest_inclusive = read_changes(
+            executor, backend, owner, owner.vector(bounded_pub_id), _PolicyWrapper(),
+            publication_id=bounded_pub_id, history_table=history_table,
+            feed='native-feed', epoch='epoch-1', after='1',
+            context=owner.context, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert manifest_inclusive.status == 'ok' and manifest_inclusive.complete is True
+        assert _plain(manifest_inclusive.rows) == changes_expected['rows']
+
+        # 4. PUB-bootstrap-stale directly from consumer-conformance.json.
+        stale_case = pub_cases['PUB-bootstrap-stale']
+        assert stale_case['initialPublication'] == 'history'
+        stale_snapshot = stale_case['actions'][0]['snapshot']
+        heads_before = owner.heads()
+        manifest_before = spark.sql(
+            'DESCRIBE HISTORY ' + quote_table_identifier(manifest) + ' LIMIT 1'
+        ).first().version
+
+        with pytest.raises(BootstrapError) as exc_info:
+            bootstrap_sql_plan(
+                state,
+                stale_snapshot,
+                tables,
+                prior_progress=pub['source_progress'],
+                prior_retention=retention_one,
+                materialized_at=CLOCK,
+                schema_policy=admit,
+            )
+        assert exc_info.value.code == stale_case['expected']['error']['code']
+
+        # Progress and Delta state are completely untouched.
+        assert owner.heads() == heads_before
+        assert spark.sql(
+            'DESCRIBE HISTORY ' + quote_table_identifier(manifest) + ' LIMIT 1'
+        ).first().version == manifest_before
+        current_bag, tomb_bag, hist_bag = read_snapshot_bags(
+            spark, tables, json.loads(row['table_versions_json']),
+            sources={'whole-fixture'}, feeds={'native-feed'},
+        )
+        assert_bag(current_bag, expected_current_rows(pub))
+        assert_bag(tomb_bag, expected_tombstone_rows(pub))
+        assert_bag(hist_bag, [e['delivery_id'] for e in pub['whole_source_history']])
+
+        # Undeclared epoch change refuses (RECOVERY_REQUIRED).
+        new_epoch_snapshot = {
+            'source_progress': {'native-feed': {'epoch': 'epoch-2', 'position': '1'}},
+            'object_current': [{
+                'source_system': 'whole-fixture',
+                'type_id': 1,
+                'id': 2,
+                'entity_version': 1,
+                'schema_revision': 'fixture-schema-1',
+                'props_json': '{"23":"reloaded"}',
+                'retained_json': '{}',
+                'logical_key_json': '[]',
+                'source_feed': 'native-feed',
+                'source_epoch': 'epoch-2',
+                'source_delivery_id': 'ep2-2-1',
+            }],
+            'edge_current': [],
+            'tombstone': [],
+        }
+        with pytest.raises(BootstrapError) as undeclared_exc:
+            bootstrap_sql_plan(
+                state, new_epoch_snapshot, tables,
+                prior_progress=pub['source_progress'],
+                prior_retention=retention_one,
+                materialized_at=CLOCK,
+                schema_policy=admit,
+            )
+        assert undeclared_exc.value.code == 'RECOVERY_REQUIRED'
+
+        # Even under a declared new epoch, attempting to resurrect deleted ID (1, 1) refuses.
+        resurrect_snapshot = dict(
+            new_epoch_snapshot,
+            object_current=[dict(new_epoch_snapshot['object_current'][0], id=1, entity_version=4)],
+        )
+        with pytest.raises(BootstrapError) as resurrect_exc:
+            bootstrap_sql_plan(
+                state, resurrect_snapshot, tables,
+                prior_progress=pub['source_progress'],
+                prior_retention=retention_one,
+                materialized_at=CLOCK,
+                schema_policy=admit,
+                declared_new_epochs={'native-feed': ('epoch-1', 'epoch-2')},
+            )
+        assert resurrect_exc.value.code == 'RECOVERY_REQUIRED'
+
+        # Declared new epoch succeeds on Delta for non-tombstoned (1, 2), keeps tombstone (1, 1) v3
+        # without expiry, and records epoch-2's earliest_after='1'.
+        boot_result, boot_steps = bootstrap_sql_plan(
+            state, new_epoch_snapshot, tables,
+            prior_progress=pub['source_progress'],
+            prior_retention=retention_one,
+            materialized_at=CLOCK,
+            schema_policy=admit,
+            declared_new_epochs={'native-feed': ('epoch-1', 'epoch-2')},
+            batch_id='bootstrap-ep2',
+        )
+        for step in boot_steps:
+            spark.sql(step['statement'], args=step['parameters']).collect()
+        boot_pub_id = 'native-history-epoch2-1'
+        boot_row = dict(
+            publication_id=boot_pub_id,
+            profile_version=pub['profile_version'],
+            table_versions_json=json.dumps(owner.heads()),
+            source_progress_json=json.dumps(_plain(boot_result.source_progress)),
+            schema_revisions_json=json.dumps(pub['schema_revisions']),
+            validation_report_json=json.dumps({
+                'complete': True,
+                'feed_retention': _plain(boot_result.feed_retention),
+            }),
+            recorded_at=pub['recorded_at'],
+        )
+        owner.rows[boot_pub_id] = boot_row
+        assert store.commit(boot_row, context=owner.context) == boot_row
+
+        reloaded_obj = read_singleton(
+            executor, backend, owner, owner.vector(boot_pub_id), owner,
+            publication_id=boot_pub_id, table=tables['object_current'], kind='object',
+            source='whole-fixture', type_id=1, entity_id=2, context=owner.context,
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert reloaded_obj['entity_version'] == '1' and reloaded_obj['props_json'] == '{"23":"reloaded"}'
+        # Deleted (1, 1) remains absent from current and retained in tombstone on Delta.
+        assert read_singleton(
+            executor, backend, owner, owner.vector(boot_pub_id), owner,
+            publication_id=boot_pub_id, table=tables['object_current'], kind='object',
+            source='whole-fixture', type_id=1, entity_id=1, context=owner.context,
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        ) is None
+        _cur_after, tombs_after, _hist_after = read_snapshot_bags(
+            spark, tables, json.loads(boot_row['table_versions_json']),
+            sources={'whole-fixture'}, feeds={'native-feed'},
+        )
+        assert_bag(tombs_after, expected_tombstone_rows(pub))
     finally:
         spark.sql('DROP DATABASE IF EXISTS ' + namespace + ' CASCADE').collect()
