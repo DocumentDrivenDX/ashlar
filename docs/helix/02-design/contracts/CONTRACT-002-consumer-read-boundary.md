@@ -3,7 +3,7 @@ ddx:
   id: CONTRACT-002
   type: contract
   activity: design
-  status: accepted
+  status: draft
   authoring:
     home: repo
   links:
@@ -15,8 +15,8 @@ ddx:
 
 **Contract ID**: CONTRACT-002
 **Type**: boundary
-**Version**: ashlar-read/0.1
-**Status**: Accepted (2026-12-12)
+**Version**: ashlar-read/0.1 (native read boundary); proposed Truss and supply-chain profiles
+**Status**: Draft (native read boundary accepted 2026-12-12, PRD Q11; Truss and supply-chain sections remain draft)
 **Related**: QUERY-01–QUERY-09; US-003; CONTRACT-001
 
 ## Purpose
@@ -306,12 +306,16 @@ Fixtures simulate policy; they do not prove end-user delegation on Databricks.
 
 ## Normative Surface
 
+**Status of this section (native read boundary `ashlar-read/0.1`)**: Accepted
+(2026-12-12, PRD Q11). The Truss and supply-chain sections elsewhere in this
+document remain draft proposals.
+
 | Element | Type / Shape | Required | Rules |
 | --- | --- | --- | --- |
 | Request | `{operation, args, limit, workLimit, waitMs, minimumProgress, context, cursor?}` | yes except cursor | No unbounded requests |
 | operation | lookup, list, traverse, count, history, changes | yes | Only shapes below |
 | limit | integer 1–100 | yes | Maximum returned rows/groups/paths |
-| workLimit | positive integer | yes | Profile-declared maximum visible candidate items examined; exceeding gives incomplete, never exact success |
+| workLimit | positive integer | yes | Profile-declared maximum visible candidate items examined; exceeding gives incomplete, never exact success. Under an injected application-side policy port, hidden rows are still scanned before visibility filtering so the underlying storage fetch is not bounded by `workLimit`. |
 | waitMs | integer 0–30000 | yes | Accepted 2026-12-12 (PRD Q11): no waiting; behind progress returns immediate `not_ready`/`PROGRESS_BEHIND` and the caller retries |
 | minimumProgress | mapping of `feed -> {epoch, position}` | yes | Empty mapping `{}` allows latest complete publication |
 | context | `{principal, policyRevision}` | yes | Authenticated caller principal and context metadata; effective policy revision is supplied by the policy port, never trusted from caller text alone |
@@ -364,7 +368,10 @@ Result caps yield incomplete with complete false and a continuation cursor if
 safe continuation is supported, otherwise code RESULT_LIMIT. Count execution MUST
 finish computing exact groups before pagination; a work cap produces incomplete
 with code WORK_LIMIT and no count rows. Any work cap returns no rows and no cursor
-in this profile. A continuation fixes the publication and policy context. If that
+in this profile. Because `workLimit` counts only caller-visible candidate items
+(so hidden rows cannot alter `ok` versus `WORK_LIMIT`), an adapter enforcing row
+hiding after storage retrieval still scans hidden rows and its underlying fetch
+is not bounded by `workLimit`. A continuation fixes the publication and policy context. If that
 publication expires or context changes, return recovery_required/CURSOR_INVALID;
 never continue against a newer snapshot silently.
 
