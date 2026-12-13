@@ -125,7 +125,7 @@ for explicit recovery. No silent quarantine is selected here.
 This profile refines FEAT-004 and incorporates the 2026-12-12 owner decisions on
 deleted-ID banning, non-expiring delete markers, per-feed earliest readable
 points and stale bulk reload refusal, while leaving late events, snapshot
-visibility (PRD Q3), actual retention periods (PRD Q10/Q6), and PRD Q2/Q9/Q11
+visibility (PRD Q3), actual retention periods (PRD Q10/Q6), and PRD Q2/Q9
 open for production. Each source registration binds a feed to its authorized
 `source_system`. A second feed claiming an unauthorized `source_system` refuses
 (`SOURCE_CONFLICT`) before effects. Independent feeds with distinct

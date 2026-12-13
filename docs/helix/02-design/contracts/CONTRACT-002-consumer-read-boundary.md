@@ -23,7 +23,9 @@ ddx:
 
 Specify bounded read requests, progress, result completeness and failure outcomes
 independently of query syntax, transport, physical layout and UMF bindings.
-The normative surface is a proposed synthetic profile pending owner review.
+The native read surface below was accepted by the owner on 2026-12-12 (PRD Q11);
+local policy conformance runs against an injected policy port and does not claim
+Unity Catalog security or Databricks end-user delegation.
 
 ### Truss STRING presence projections
 
@@ -310,7 +312,7 @@ Fixtures simulate policy; they do not prove end-user delegation on Databricks.
 | operation | lookup, list, traverse, count, history, changes | yes | Only shapes below |
 | limit | integer 1–100 | yes | Maximum returned rows/groups/paths |
 | workLimit | positive integer | yes | Profile-declared maximum candidate items examined; exceeding gives incomplete, never exact success |
-| waitMs | integer 0–30000 | yes | Maximum wait for required progress; no implicit infinite wait |
+| waitMs | integer 0–30000 | yes | Accepted 2026-12-12 (PRD Q11): no waiting; behind progress returns immediate `not_ready`/`PROGRESS_BEHIND` and the caller retries |
 | minimumProgress | array of CONTRACT-001 progress entries | yes | Empty allows latest complete publication |
 | context | `{principal, policyRevision}` | yes | Authenticated principal and effective policy revision; caller strings alone do not authenticate |
 | cursor | opaque string | optional | Bound to request, publication and authorization context |
@@ -366,12 +368,14 @@ in this profile. A continuation fixes the publication and policy context. If tha
 publication expires or context changes, return recovery_required/CURSOR_INVALID;
 never continue against a newer snapshot silently.
 
-Minimum progress is compared only within matching feed/epoch. If a feed is known
-but not caught up before waitMs, return not_ready/PROGRESS_BEHIND, empty rows and
-current observable progress. Unknown feeds or mismatched epochs return
-recovery_required/PROGRESS_INCOMPARABLE. Authorization precedes progress disclosure.
-If no safe complete publication is available, return unavailable without a claimed
-publication. Mixed table progress cannot produce status ok under this profile.
+Minimum progress is compared only within matching feed/epoch. Per the
+2026-12-12 owner decision (PRD Q11), reads do not wait: if a feed is known but
+behind the requested position, return immediate `not_ready`/`PROGRESS_BEHIND`,
+empty rows and current observable progress so the caller can retry. Unknown
+feeds or mismatched epochs return `recovery_required`/`PROGRESS_INCOMPARABLE`.
+Authorization precedes progress disclosure. If no safe complete publication is
+available, return unavailable without a claimed publication. Mixed table
+progress cannot produce status ok under this profile.
 
 ### Opaque Truss receipt visibility for a held publication
 
@@ -431,9 +435,19 @@ below the effective lower bound returns `recovery_required/HISTORY_EXPIRED` with
 empty rows and `complete: false`; and a `history` request whose evidence is
 position-less, lies at or below that lower bound, or cannot be proved absent
 when `earliest_after > 0` likewise returns `recovery_required/HISTORY_EXPIRED`.
-Late events and snapshot visibility (PRD Q3), actual retention periods (PRD Q10),
-and lists, counts, work limits, waiting, hidden rows and cursors (PRD Q11)
-remain open.
+Per the 2026-12-12 owner decision (PRD Q11), the drafted native read boundary
+in this contract is accepted: bounded `list`, `count`, related `count`, and work
+limits (oversized results are cut off and marked incomplete, never shown as
+complete); no waiting (immediate `not_ready`/`PROGRESS_BEHIND`, the caller
+retries); hidden rows read as `ok`/empty and edges with hidden endpoints are
+excluded; hidden properties are denied (`denied`/`NOT_PERMITTED`); store errors
+return `unavailable`/`STORE_UNAVAILABLE`; unsupported delegation returns
+`unsupported`/`DELEGATION_UNSUPPORTED` without service-principal fallback; and a
+changed policy invalidates a cursor (`recovery_required`/`CURSOR_INVALID`).
+Local conformance tests run against an injected policy port and do not claim
+Unity Catalog security or Databricks end-user delegation. Late events and
+snapshot visibility (PRD Q3), feed/publisher boundaries (PRD Q9), and actual
+retention periods (PRD Q10) remain open.
 
 ## Error Semantics
 
@@ -465,7 +479,7 @@ indicating whether the requested identity exists.
 
 ## Validation Checklist
 
-- [ ] Owner reviews count, paging, wait and disclosure proposals (PRD Q11).
+- [x] Owner reviews count, paging, wait and disclosure proposals (PRD Q11 — accepted 2026-12-12; local tests use an injected policy port and claim no Unity Catalog security).
 - [ ] Corpus includes exact successful and refused read outcomes.
 - [ ] Adapter proves effective user policy across all operations.
 - [ ] Platform evidence establishes immutable publication reads and continuation.
