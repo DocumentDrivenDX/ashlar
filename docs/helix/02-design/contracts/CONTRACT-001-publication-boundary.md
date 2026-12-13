@@ -17,84 +17,111 @@ ddx:
 
 **Contract ID**: CONTRACT-001
 **Type**: boundary
-**Version**: proposed ashlar-publication/0.1 with profile-specific `ashlar-managed-operational-retention/0.1` amendment
+**Version**: proposed ashlar-publication/0.1 (aligned to native `ashlar-whole-entity/0.1` and `ashlar-delta/0.3`) with profile-specific `ashlar-managed-operational-retention/0.1` amendment
 **Status**: Draft
-**Related**: FR-4; PUB-01–PUB-10; US-004
+**Related**: FR-4; PUB-01–PUB-10; US-004; CONTRACT-003
 
 ## Purpose
 
 Define an implementation-independent publication boundary for external producers,
-Ashlar gold state and consumer progress. The proposed synthetic profile makes
-ordering and refusal outcomes precise without selecting UMF fields or vocabulary.
-Normative statements apply to this profile if adopted; owner approval is pending.
+Ashlar gold state and consumer progress. The whole-entity profile uses the native
+source-qualified signed 64-bit entity layout of [CONTRACT-003](CONTRACT-003-delta-graph-tables.md)
+so conformance cases exercise the same wire, state and refusal rules as product
+code. Production profile adoption and open policy questions remain subject to
+owner approval.
 
 ## Scope and Boundaries
 
 Ashlar owns acceptance, projection integrity and published progress. Producers
-own source transactions and their guarantees. This profile uses one ordered feed
-per source authority, whole-entity replacements, explicit edge identities and
-atomic change batches. Transport, physical tables, UMF binding and live connectors
-are outside this Contract. A producer with property-level events requires an
-explicit adapter into this boundary; this does not redefine its native semantics.
+own source transactions and their guarantees. This profile uses ordered source
+feeds bound to explicit source authorities, explicit `create`/`replace`/`delete`
+whole-entity operations, independent edge identities and atomic transaction
+batches (`ashlar-jsonl-transactions/0.1` or `ashlar-postgresql-outbox/0.1`).
+Physical table tuning, UMF schema authoring and live connectors are outside this
+boundary section. A producer with property-level events requires an explicit
+adapter into this boundary; this does not redefine its native semantics.
 
 ## Normative Surface
 
-All objects below are abstract boundary records. Names are exact for the synthetic
-fixture profile, not a selected production wire format. Strings are nonempty;
-identity comparisons are exact and case-sensitive. Values are JSON-compatible
-synthetic data; no native type-coercion or decimal representation is implied.
+The whole-entity boundary records below match the native `ashlar-whole-entity/0.1`
+and `ashlar-delta/0.3` contracts in [CONTRACT-003](CONTRACT-003-delta-graph-tables.md).
+Strings are nonempty and contain no NUL; identity comparisons are exact and
+case-sensitive. `props_json` and `retained_json` carry exact JSON object text;
+no implicit float narrowing, decimal rounding or silent property stripping is
+permitted.
 
 | Element | Type / Shape | Required | Rules |
 | --- | --- | --- | --- |
-| Entity identity | `{kind: node or edge, type: string, key: string}` | yes | Tuple is opaque; no concatenated-key comparison |
-| Batch | `{feed, epoch, position, previous, revision, changes}` | yes | Feed/epoch/revision strings; position and previous nonnegative integers; changes an ordered array |
-| Change | `{identity, version, op, value?}` | yes | Positive integer entity version; op is replace or delete; value required only for replace |
-| Node value | `{properties: object}` | replace node | Whole value replacement; omitted properties are removed |
-| Edge value | `{source: identity, target: identity, properties: object}` | replace edge | Both endpoints MUST be nodes present in final batch state |
-| Publication | `{id, progress, recordedAt, current, history, tombstones}` | yes | ID identifies immutable visible state; recordedAt is a timestamp string |
-| Progress entry | `{feed, epoch, position}` | yes | One entry per feed/epoch; vector, never a cross-feed scalar |
-| History entry | `{identity, version, op, value?, feed, epoch, position}` | yes | Unique accepted identity/version; deletes have no value |
-| Tombstone | `{identity, version}` | delete | Preserved until an explicitly safe bootstrap/expiry procedure exists |
-| Outcome | `{status, code?, publication}` | yes | status accepted, duplicate or blocked; blocked retains last complete publication |
+| Entity identity | `{source_system: string, entity_kind: object or edge, type_id: signed64, id: signed64}` | yes | Source-qualified signed 64-bit identity; canonical decimal text in JSONL events; no concatenated-key comparison |
+| Batch | `ashlar-jsonl-transactions/0.1` (`begin`, ordered `event` lines, `commit` with `record_count` and `records_sha256`, `cursor_before`, `cursor_after`) or `ashlar-postgresql-outbox/0.1` (`previous`, `position`) | yes | Explicit transaction boundaries, `feed`, `epoch`, `batch_id` and exact-byte custody |
+| Change | `{source_profile, source_system, entity_kind, type_id, id, entity_version, schema_revision, delivery_id, raw_digest, operation, props_json, retained_json, endpoints?}` | yes | Nonnegative signed 64-bit `entity_version`; `operation` is `create`, `replace` or `delete`; `endpoints` required only for `edge` |
+| Object carrier | `props_json`, `retained_json` (JSON object strings) | all object operations | Whole-entity replacement; omitted properties are absent, JSON `null` is explicit null; `retained_json` preserves unknown content |
+| Edge carrier | `endpoints: [{type_id, id}, {type_id, id}]`, `props_json`, `retained_json` | all edge operations | Endpoints resolve to `object` identities in the same `source_system` present in final batch state |
+| Publication | `publication_manifest` row (`publication_id`, `profile_version`, `table_versions_json`, `source_progress_json`, `schema_revisions_json`, `validation_report_json`, `recorded_at`) | yes | Immutable descriptor pinning exact Delta versions of `object_current`, `edge_current`, `tombstone` and `whole_source_history` |
+| Progress entry | Per-feed entry in `source_progress_json` (`{epoch, cursor}` or full source checkpoint object) | yes | Keyed by `feed`; vector across feeds, never a cross-feed scalar |
+| History entry | `whole_source_history` row (`feed`, `epoch`, `delivery_id`, `digest`, `change_json`, `raw_base64`) | yes | Retains exact original event bytes and full change state, including the exact prior carrier on `delete` |
+| Tombstone | `tombstone` row (`source_system`, `entity_kind`, `type_id`, `id`, `entity_version`, `source_feed`, `source_epoch`, `source_cursor_json`, `source_delivery_id`) | delete | Preserved until an explicitly safe bootstrap/expiry procedure exists |
+| Outcome | Committed immutable publication, idempotent no-op replay, or refusal exception (`ApplyError`, `PermissionError`, `ManifestError`, `RecoveryError`, `OutboxError`, `CheckpointError`) | yes | Refusal retains the last complete publication and leaves source progress unchanged |
 
-MUST reject malformed records before changing visible state. This fixture profile
-starts each feed at position 0 and accepts a batch only when previous equals its
-published position and position equals previous+1. A duplicate position is accepted
-as duplicate only when the entire batch matches the retained accepted record;
-conflicting reuse is blocked. Comparison ignores object-member order but preserves
-array order, value type and missing-versus-null distinctions.
+MUST reject malformed records before changing visible state. A contiguous feed
+accepts the next batch only when its prior cursor/position equals the feed's
+published progress (canonical byte offset for `ashlar-jsonl-transactions/0.1` or
+`position = previous + 1` for `ashlar-postgresql-outbox/0.1`). A gap or
+reordered boundary refuses (`FEED_GAP` / `RecoveryError` / `OutboxError`) without
+advancing progress. Replaying an already-accepted `(feed, epoch, delivery_id)`
+with identical original bytes and change state is an idempotent no-op producing
+no mutations and leaving progress unchanged; reusing an existing delivery ID with
+different content refuses (`Source delivery conflict`).
 
-Within an entity identity, versions MUST increase for changed content. Repeating
-an accepted identity/version/op/value is a no-op even at a later feed position;
-an older version is a no-op. Same-version different content is VERSION_CONFLICT.
-No history entry is added for duplicates or stale changes. An accepted stale batch
-still advances source progress. Version ordering and feed ordering are distinct.
+Within an entity identity, `entity_version` MUST strictly increase across
+distinct deliveries (`version > high`, where `high` is the live version or
+tombstone version). A new delivery claiming an already-recorded `(identity, version)`
+refuses (`Entity version has a different original delivery` / `VERSION_CONFLICT`).
+A late new delivery with an older or equal version (`version <= high`) also
+refuses (`Stale or conflicting entity version`), adds no history and leaves
+source progress unchanged. Explicit lifecycle rules apply: `create` requires an
+identity absent from both current state and tombstones; `replace` requires a live
+entity (`Replace requires a live entity`); `delete` requires a live entity and
+MUST carry the exact prior `props_json`, `retained_json` and (for edges)
+`endpoints` at a strictly higher `entity_version` (`Delete carrier differs from
+exact prior state`).
 
 A batch MUST validate its final prospective state and publish all changes and
 progress together, or publish none. Node deletion with surviving incident edges
-is ENDPOINT_INVALID. Deleting those edges in the same batch is permitted. Multiple
-changes to one identity in a batch MUST appear in increasing version order.
+refuses (`Dangling typed endpoint at completed transaction` / `ENDPOINT_INVALID`).
+Deleting those edges in the same batch is permitted. Multiple changes to one
+identity in a batch MUST appear in strictly increasing version order.
 
-Delete removes current state and records history and a tombstone. Older replace
-MUST NOT resurrect the entity. This profile blocks any newer replace after delete
-as RECREATION_UNDECIDED; a future recreation policy requires a profile revision.
-Full synthetic history and tombstones are retained; production retention remains
-open. Publication ID and time are operational metadata: replay equivalence means
-current, logical history, tombstones and progress, not equal wall-clock times.
+Delete removes current state and records history (with the exact prior carrier)
+and a tombstone. Neither exact replay of earlier deliveries nor late new
+deliveries may resurrect the entity. Both `create` (`Create cannot overwrite or
+resurrect an existing identity`) and `replace` (`Replace requires a live entity`)
+after a tombstone refuse (`RECREATION_UNDECIDED`); whether deliberate recreation
+is ever permitted remains an open owner decision (PRD Q3) requiring a new profile
+revision. Full retained history and tombstones are preserved; production
+retention and purge horizons remain open (PRD Q10). Publication ID and
+`recorded_at` are operational metadata: replay equivalence means identical
+current rows, logical history, tombstones and source progress, not equal
+wall-clock times.
 
-A batch revision MUST belong to the selected supported-revision set before any
-change is considered. An unsupported revision blocks the feed at its previous
-position. Unknown semantic content MUST NOT be dropped: refuse and retain the
-original input for explicit recovery. No silent quarantine is selected here.
+Every change's `schema_revision` MUST be admitted by the explicit `schema_policy`
+(and cross-revision updates/deletes by `schema_transition_policy`) before any
+effect runs. An unsupported revision blocks the batch at its previous complete
+publication without advancing progress. Unknown semantic content MUST NOT be
+dropped: preserve it in `retained_json` or refuse and retain the original input
+for explicit recovery. No silent quarantine is selected here.
 
 ## Precedence and Compatibility
 
 This profile refines FEAT-004 without closing PRD Q2/Q3/Q9/Q10 for production.
-One source authority owns each identity in a run. A second feed claiming it is
-SOURCE_CONFLICT. Independent feed positions remain separate. Changed ordering,
-identity, update, retention or deletion rules require a new profile version.
-An epoch change requires a reviewed bootstrap and reconciliation; numeric
-positions from different epochs MUST NOT be compared.
+Each source registration binds a feed to its authorized `source_system`. A second
+feed claiming an unauthorized `source_system` refuses (`SOURCE_CONFLICT`) before
+effects. Independent feeds with distinct `source_system` authorities retain
+distinct entities even when local `(type_id, id)` values overlap, and their
+positions in `source_progress_json` remain separate. Changed ordering, identity,
+update, retention or deletion rules require a new profile version. An epoch
+change requires a reviewed bootstrap and reconciliation; cursors or positions
+from different epochs MUST NOT be compared.
 
 Replay requires retained accepted batches or equivalent deduplication evidence.
 If the requested replay point predates that evidence, publication MUST block
@@ -103,28 +130,35 @@ or multi-table transaction mechanism is claimed by these boundary requirements.
 
 ## Error Semantics
 
-| Condition | Code | Retry | Recovery |
+| Condition | Code / Native Refusal | Retry | Recovery |
 | --- | --- | --- | --- |
-| Missing/malformed field | INVALID_INPUT | after correction | Keep previous publication |
-| Missing contiguous batch | FEED_GAP | after gap supplied | Resume from previous position |
-| Reused position with different batch | POSITION_CONFLICT | no unchanged retry | Reconcile producer evidence |
-| Same version, different content | VERSION_CONFLICT | no unchanged retry | Producer resolves conflict |
-| Unknown revision | REVISION_UNSUPPORTED | after support added | Retry original blocked batch |
-| Missing or invalid endpoint | ENDPOINT_INVALID | after correction | Submit valid complete batch |
-| Competing identity authority | SOURCE_CONFLICT | after authority decision | Reconcile source ownership |
-| Replace after tombstone | RECREATION_UNDECIDED | after policy revision | Explicit recreation policy |
-| Epoch mismatch or expired evidence | RECOVERY_REQUIRED | after reconciliation | Safe bootstrap |
-| Failure before publication commit | PUBLICATION_INTERRUPTED | yes | Retry batch; old publication remains visible |
+| Missing/malformed field | `INVALID_INPUT` (`SourceError` / `ApplyError`) | after correction | Keep previous publication |
+| Missing contiguous batch | `FEED_GAP` (`RecoveryError` / `OutboxError` / `CheckpointError`) | after gap supplied | Resume from previous position |
+| Reused delivery ID with different payload | `DELIVERY_CONFLICT` (`ApplyError`: Source delivery conflict) | no unchanged retry | Reconcile producer evidence |
+| Same version, different delivery/content | `VERSION_CONFLICT` (`ApplyError`: Entity version has a different original delivery) | no unchanged retry | Producer resolves conflict |
+| Late new delivery with older/equal version | `STALE_VERSION` (`ApplyError`: Stale or conflicting entity version) | no unchanged retry | Keep previous publication and progress |
+| Replace on absent identity | `REPLACE_ABSENT` (`ApplyError`: Replace requires a live entity) | after correction | Submit `create` before `replace` |
+| Delete carrier differs from prior live state | `DELETE_CARRIER_MISMATCH` (`ApplyError`: Delete carrier differs from exact prior state) | after correction | Supply exact prior carrier on delete |
+| Unknown revision | `REVISION_UNSUPPORTED` (`PermissionError` / policy refusal) | after support added | Retry original blocked batch |
+| Missing or invalid endpoint | `ENDPOINT_INVALID` (`ApplyError`: Dangling typed endpoint at completed transaction) | after correction | Submit valid complete batch |
+| Competing feed/source authority | `SOURCE_CONFLICT` (`PermissionError` / policy refusal) | after authority decision | Reconcile feed-to-source ownership |
+| Create or replace after tombstone | `RECREATION_UNDECIDED` (`ApplyError`: Create cannot overwrite or resurrect / Replace requires a live entity) | after policy revision | Explicit recreation policy (PRD Q3) |
+| Epoch mismatch, stale bootstrap or expired evidence | `RECOVERY_REQUIRED` | after reconciliation | Safe bootstrap (PRD Q10; unbuilt) |
+| Failure before publication commit | `PUBLICATION_INTERRUPTED` (`ManifestError` / `PublicationError`) | yes (recover retained attempt) | Recover retained intent; old publication remains visible |
 
 ## Examples
 
-A feed S/epoch e starts at 0 with supported revision r1. Position 1 creates
-node TypeA/A1 version 1 with `{label: "old"}`. Position 2 replaces it at
-version 2 with `{label: "new"}`. Replaying both batches yields label new,
-two history entries and progress S/e/2. A stale v1 replacement at position 3
-adds no history and leaves label new, while progress advances to 3. Delete v3
-at position 4 removes A1 and leaves tombstone v3. Replaying v2 at position 5
-cannot restore it.
+Feed `native-feed` / epoch `epoch-1` owns `source_system = "whole-fixture"` with
+supported `schema_revision = "fixture-schema-1"`. Batch 1 creates object
+`(whole-fixture, object, 1, 1)` at version `1` with `props_json = '{"23":"old"}'`.
+Batch 2 replaces it at version `2` with `props_json = '{"23":"new"}'`. Replaying
+both exact batches emits no statements and leaves version `2`, two history rows
+and progress at batch 2. A late new delivery carrying version `0` or `1` is
+refused with `ApplyError` and leaves progress at batch 2. Delete at version `3`
+carries the exact prior v2 `props_json` and `retained_json`, removes current
+state and writes tombstone v3. Exact replay of earlier deliveries is a no-op and
+a late new v2 delivery or v4 create/replace after delete is refused, preserving
+tombstone v3 and progress at batch 3.
 
 ## Validation Checklist
 
