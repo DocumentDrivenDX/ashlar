@@ -68,7 +68,7 @@ def violation(source: str, target: str, symbol: str):
         model = {'schema', 'catalog', 'binding', 'semantic_policy', 'typed_source_policy'}
         source_state = {'source', 'apply', 'whole_entity', 'source_checkpoint', 'commerce_evolution', 'bootstrap'}
         transport = {'native', 'staging', 'attempt_store', 'schema_registry', 'pins', 'authority', 'retention_policy'}
-        consumer = {'weft_installation', 'weft_paths_package', 'weft_paths_installation', 'weft_paths_keys_package', 'weft_paths_keys_installation', 'weft_count_star_package', 'weft_count_star_installation', '_weft_installation_mechanics', 'weft_binding', 'weft_query', 'weft_decode', 'weft_path_decode', 'graph_release', 'singleton', 'traverse', 'history_read'}
+        consumer = {'weft_installation', 'weft_paths_package', 'weft_paths_installation', 'weft_paths_keys_package', 'weft_paths_keys_installation', 'weft_count_star_package', 'weft_count_star_installation', '_weft_installation_mechanics', 'weft_binding', 'weft_query', 'weft_decode', 'weft_path_decode', 'graph_release', 'singleton', 'traverse', 'history_read', 'read_api'}
         producer = {'publisher', 'stored_publisher', 'durable_publisher', 'outbox'}
         selected = target.split('.')[-1] if target.startswith('ashlar.') else ''
         if stem in model | source_state and selected in transport | host:

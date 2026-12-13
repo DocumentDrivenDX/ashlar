@@ -124,41 +124,11 @@ def _identity_record(source: str, kind: str, type_id: int, entity_id: int) -> Ma
     })
 
 
-def _decode_history_row(raw_row: Mapping[str, Any], *, require_position: bool) -> Mapping[str, Any]:
-    row = dict(raw_row)
-    feed = _check_nonempty_str(row.get('feed'), 'Invalid history row feed')
-    epoch = _check_nonempty_str(row.get('epoch'), 'Invalid history row epoch')
-    delivery_id = _check_nonempty_str(row.get('delivery_id'), 'Invalid history row delivery_id')
-    digest = row.get('digest')
-    if type(digest) is not str or not _HEX64.fullmatch(digest):
-        raise ResolutionError('Invalid history row digest')
-    raw_base64 = row.get('raw_base64')
-    if type(raw_base64) is not str or not raw_base64:
-        raise ResolutionError('Invalid history row raw_base64')
-    try:
-        raw_bytes = base64.b64decode(raw_base64, validate=True)
-    except Exception as exc:
-        raise ResolutionError('Invalid history row base64 payload') from exc
-    if hashlib.sha256(raw_bytes).hexdigest() != digest:
-        raise ResolutionError('History raw payload digest mismatch')
-
-    change = _strict_json_object(row.get('change_json'), 'Invalid history change_json')
-    if (change.get('feed') != feed
-            or change.get('epoch') != epoch
-            or change.get('delivery_id') != delivery_id
-            or change.get('raw_digest') != digest):
-        raise ResolutionError('History change_json custody mismatch')
-    operation = change.get('operation')
-    if type(operation) is not str or operation not in ('create', 'replace', 'delete'):
-        raise ResolutionError('Invalid history operation')
-
-    position = change.get('position')
-    if position is None:
-        if require_position:
-            raise ResolutionError('History entry missing canonical feed position')
-    else:
-        _parse_nonnegative_signed64_text(position, 'Invalid history feed position')
-
+def parse_history_identity(
+    raw_row: Mapping[str, Any]
+) -> Tuple[dict, Mapping[str, Any], Optional[Tuple[Mapping[str, Any], ...]]]:
+    """Parse change_json identity and edge endpoints for visibility checks before payload checks."""
+    change = _strict_json_object(raw_row.get('change_json'), 'Invalid history change_json')
     state = change.get('state')
     if not isinstance(state, dict):
         raise ResolutionError('Invalid history state object')
@@ -171,12 +141,7 @@ def _decode_history_row(raw_row: Mapping[str, Any], *, require_position: bool) -
         raise ResolutionError('Invalid history entity kind')
     type_id = _check_signed64(key['type_id'], 'Invalid history entity type_id')
     entity_id = _check_signed64(key['id'], 'Invalid history entity id')
-    version = _check_nonnegative_signed64(state.get('version'), 'Invalid history entity version')
-    schema_revision = _check_nonempty_str(state.get('schema_revision'), 'Invalid history schema_revision')
-    props_json = state.get('props_json')
-    retained_json = state.get('retained_json')
-    _strict_json_object(props_json, 'Invalid history props_json')
-    _strict_json_object(retained_json, 'Invalid history retained_json')
+    ident = _identity_record(source, kind, type_id, entity_id)
 
     raw_endpoints = state.get('endpoints')
     if kind == 'object':
@@ -196,6 +161,64 @@ def _decode_history_row(raw_row: Mapping[str, Any], *, require_position: bool) -
             ep_id = _check_signed64(ep['id'], 'Invalid edge history endpoint id')
             parsed_endpoints.append(_identity_record(source, 'object', ep_type, ep_id))
         endpoints = tuple(parsed_endpoints)
+    return change, ident, endpoints
+
+
+def decode_history_row(
+    raw_row: Mapping[str, Any],
+    *,
+    require_position: bool,
+    change: Optional[dict] = None,
+    ident: Optional[Mapping[str, Any]] = None,
+    endpoints: Optional[Tuple[Mapping[str, Any], ...]] = None,
+    redact_json_fn=None,
+) -> Mapping[str, Any]:
+    """Validate and decode one whole_source_history row, with optional JSON redaction."""
+    row = dict(raw_row)
+    feed = _check_nonempty_str(row.get('feed'), 'Invalid history row feed')
+    epoch = _check_nonempty_str(row.get('epoch'), 'Invalid history row epoch')
+    delivery_id = _check_nonempty_str(row.get('delivery_id'), 'Invalid history row delivery_id')
+    digest = row.get('digest')
+    if type(digest) is not str or not _HEX64.fullmatch(digest):
+        raise ResolutionError('Invalid history row digest')
+    raw_base64 = row.get('raw_base64')
+    if type(raw_base64) is not str or not raw_base64:
+        raise ResolutionError('Invalid history row raw_base64')
+    try:
+        raw_bytes = base64.b64decode(raw_base64, validate=True)
+    except Exception as exc:
+        raise ResolutionError('Invalid history row base64 payload') from exc
+    if hashlib.sha256(raw_bytes).hexdigest() != digest:
+        raise ResolutionError('History raw payload digest mismatch')
+
+    if change is None or ident is None:
+        change, ident, endpoints = parse_history_identity(row)
+    if (change.get('feed') != feed
+            or change.get('epoch') != epoch
+            or change.get('delivery_id') != delivery_id
+            or change.get('raw_digest') != digest):
+        raise ResolutionError('History change_json custody mismatch')
+    operation = change.get('operation')
+    if type(operation) is not str or operation not in ('create', 'replace', 'delete'):
+        raise ResolutionError('Invalid history operation')
+
+    position = change.get('position')
+    if position is None:
+        if require_position:
+            raise ResolutionError('History entry missing canonical feed position')
+    else:
+        _parse_nonnegative_signed64_text(position, 'Invalid history feed position')
+
+    state = change['state']
+    version = _check_nonnegative_signed64(state.get('version'), 'Invalid history entity version')
+    schema_revision = _check_nonempty_str(state.get('schema_revision'), 'Invalid history schema_revision')
+    props_json = state.get('props_json')
+    retained_json = state.get('retained_json')
+    props_dict = _strict_json_object(props_json, 'Invalid history props_json')
+    retained_dict = _strict_json_object(retained_json, 'Invalid history retained_json')
+    if redact_json_fn is not None:
+        props_json = redact_json_fn(props_json, props_dict)
+        retained_json = redact_json_fn(retained_json, retained_dict)
 
     return MappingProxyType({
         'feed': feed,
@@ -203,7 +226,7 @@ def _decode_history_row(raw_row: Mapping[str, Any], *, require_position: bool) -
         'position': position,
         'delivery_id': delivery_id,
         'operation': operation,
-        'identity': _identity_record(source, kind, type_id, entity_id),
+        'identity': ident,
         'entity_version': version,
         'schema_revision': schema_revision,
         'props_json': props_json,
@@ -212,7 +235,11 @@ def _decode_history_row(raw_row: Mapping[str, Any], *, require_position: bool) -
     })
 
 
-def _validate_manifest_feed_retention(descriptor) -> Mapping[str, Tuple[str, int]]:
+def _decode_history_row(raw_row: Mapping[str, Any], *, require_position: bool) -> Mapping[str, Any]:
+    return decode_history_row(raw_row, require_position=require_position)
+
+
+def validate_manifest_feed_retention(descriptor) -> Mapping[str, Tuple[str, int]]:
     report = descriptor.validation_report
     raw = report.get('feed_retention')
     if raw is None:
@@ -237,8 +264,12 @@ def _validate_manifest_feed_retention(descriptor) -> Mapping[str, Tuple[str, int
     return parsed
 
 
-def _effective_earliest_after(descriptor, retention_map: Mapping[str, Tuple[str, int]],
-                              policy, feed: str, epoch: str, context: Any) -> int:
+def _validate_manifest_feed_retention(descriptor) -> Mapping[str, Tuple[str, int]]:
+    return validate_manifest_feed_retention(descriptor)
+
+
+def effective_earliest_after(descriptor, retention_map: Mapping[str, Tuple[str, int]],
+                             policy, feed: str, epoch: str, context: Any) -> int:
     manifest_floor = 0
     if feed in retention_map:
         recorded_epoch, recorded_floor = retention_map[feed]
@@ -257,6 +288,11 @@ def _effective_earliest_after(descriptor, retention_map: Mapping[str, Tuple[str,
             )
     # Current policy may tighten (raise) the lower bound, never loosen below manifest.
     return max(manifest_floor, policy_floor)
+
+
+def _effective_earliest_after(descriptor, retention_map: Mapping[str, Tuple[str, int]],
+                              policy, feed: str, epoch: str, context: Any) -> int:
+    return effective_earliest_after(descriptor, retention_map, policy, feed, epoch, context)
 
 
 def _validate_common_args(*, history_table: str, vector, supported_profiles: Sequence[str],

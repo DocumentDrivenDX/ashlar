@@ -15,15 +15,17 @@ ddx:
 
 **Contract ID**: CONTRACT-002
 **Type**: boundary
-**Version**: proposed ashlar-read/0.1
-**Status**: Draft
+**Version**: ashlar-read/0.1 (native read boundary); proposed Truss and supply-chain profiles
+**Status**: Draft (native read boundary accepted 2026-12-12, PRD Q11; Truss and supply-chain sections remain draft)
 **Related**: QUERY-01–QUERY-09; US-003; CONTRACT-001
 
 ## Purpose
 
 Specify bounded read requests, progress, result completeness and failure outcomes
 independently of query syntax, transport, physical layout and UMF bindings.
-The normative surface is a proposed synthetic profile pending owner review.
+The native read surface below was accepted by the owner on 2026-12-12 (PRD Q11);
+local policy conformance runs against an injected policy port and does not claim
+Unity Catalog security or Databricks end-user delegation.
 
 ### Truss STRING presence projections
 
@@ -304,17 +306,21 @@ Fixtures simulate policy; they do not prove end-user delegation on Databricks.
 
 ## Normative Surface
 
+**Status of this section (native read boundary `ashlar-read/0.1`)**: Accepted
+(2026-12-12, PRD Q11). The Truss and supply-chain sections elsewhere in this
+document remain draft proposals.
+
 | Element | Type / Shape | Required | Rules |
 | --- | --- | --- | --- |
 | Request | `{operation, args, limit, workLimit, waitMs, minimumProgress, context, cursor?}` | yes except cursor | No unbounded requests |
 | operation | lookup, list, traverse, count, history, changes | yes | Only shapes below |
 | limit | integer 1–100 | yes | Maximum returned rows/groups/paths |
-| workLimit | positive integer | yes | Profile-declared maximum candidate items examined; exceeding gives incomplete, never exact success |
-| waitMs | integer 0–30000 | yes | Maximum wait for required progress; no implicit infinite wait |
-| minimumProgress | array of CONTRACT-001 progress entries | yes | Empty allows latest complete publication |
-| context | `{principal, policyRevision}` | yes | Authenticated principal and effective policy revision; caller strings alone do not authenticate |
-| cursor | opaque string | optional | Bound to request, publication and authorization context |
-| Response | `{status, code?, rows, complete, publication?, progress, cursor?}` | yes except optional members | rows array; progress vector; no fabricated boundary |
+| workLimit | positive integer | yes | Profile-declared maximum visible candidate items examined; exceeding gives incomplete, never exact success. Under an injected application-side policy port, hidden rows are still scanned before visibility filtering so the underlying storage fetch is not bounded by `workLimit`. |
+| waitMs | integer 0–30000 | yes | Accepted 2026-12-12 (PRD Q11): no waiting; behind progress returns immediate `not_ready`/`PROGRESS_BEHIND` and the caller retries |
+| minimumProgress | mapping of `feed -> {epoch, position}` | yes | Empty mapping `{}` allows latest complete publication |
+| context | `{principal, policyRevision}` | yes | Authenticated caller principal and context metadata; effective policy revision is supplied by the policy port, never trusted from caller text alone |
+| cursor | opaque signed string | optional | HMAC-signed token bound to request, publication, principal, and effective policy revision |
+| Response | `{status, code?, rows, complete, publication_id?, source_progress, cursor?}` | yes except optional members | rows array; progress mapping; no fabricated boundary |
 | status | ok, incomplete, not_ready, denied, unavailable, unsupported, recovery_required | yes | Distinct execution and refusal outcomes |
 | complete | boolean | yes | true only for a completed authorized answer at the declared boundary |
 
@@ -334,11 +340,11 @@ without confirming hidden entity existence. Policy changes invalidate cursors.
 | Operation | args | Result semantics |
 | --- | --- | --- |
 | lookup | `{identity}` | Zero or one visible entity; absent or policy-hidden entity yields ok/empty |
-| list | `{type, equals: object}` | Visible nodes of type matching exact property equality; hidden filter properties denied |
-| traverse | `{start, steps, mode}` | steps array of 1 or 2 `{edgeType, direction}`; direction out/in; mode nodes/paths |
-| count | `{type, groupProperty, related?}` | related optional `{edgeType, direction, groupProperty}`; group visible starts or related endpoints |
-| history | `{identity, version}` | Exact retained visible version; expired evidence returns recovery_required |
-| changes | `{feed, epoch, after}` | Accepted logical history strictly after the position, through chosen publication |
+| list | `{source_system, type_id, equals: object}` | Visible objects of `(source_system, type_id)` matching exact property equality; hidden filter properties denied |
+| traverse | `{start, steps, mode}` | `steps` array of 1 or 2 `{rel_type_id, direction}`; direction out/in; mode nodes/paths |
+| count | `{source_system, type_id, groupProperty, related?}` | `related` optional `{rel_type_id, direction, groupProperty}`; group visible starts or related endpoints |
+| history | `{identity, entity_version}` | Exact retained visible version under current permissions; expired evidence returns recovery_required |
+| changes | `{feed, epoch, after}` | Accepted visible logical history strictly after the position under current permissions, through chosen publication |
 
 Traverse mode nodes returns distinct terminal identities. Paths returns distinct
 edge-identity sequences including their node sequence. Revisited nodes are allowed
@@ -362,16 +368,21 @@ Result caps yield incomplete with complete false and a continuation cursor if
 safe continuation is supported, otherwise code RESULT_LIMIT. Count execution MUST
 finish computing exact groups before pagination; a work cap produces incomplete
 with code WORK_LIMIT and no count rows. Any work cap returns no rows and no cursor
-in this profile. A continuation fixes the publication and policy context. If that
+in this profile. Because `workLimit` counts only caller-visible candidate items
+(so hidden rows cannot alter `ok` versus `WORK_LIMIT`), an adapter enforcing row
+hiding after storage retrieval still scans hidden rows and its underlying fetch
+is not bounded by `workLimit`. A continuation fixes the publication and policy context. If that
 publication expires or context changes, return recovery_required/CURSOR_INVALID;
 never continue against a newer snapshot silently.
 
-Minimum progress is compared only within matching feed/epoch. If a feed is known
-but not caught up before waitMs, return not_ready/PROGRESS_BEHIND, empty rows and
-current observable progress. Unknown feeds or mismatched epochs return
-recovery_required/PROGRESS_INCOMPARABLE. Authorization precedes progress disclosure.
-If no safe complete publication is available, return unavailable without a claimed
-publication. Mixed table progress cannot produce status ok under this profile.
+Minimum progress is compared only within matching feed/epoch. Per the
+2026-12-12 owner decision (PRD Q11), reads do not wait: if a feed is known but
+behind the requested position, return immediate `not_ready`/`PROGRESS_BEHIND`,
+empty rows and current observable progress so the caller can retry. Unknown
+feeds or mismatched epochs return `recovery_required`/`PROGRESS_INCOMPARABLE`.
+Authorization precedes progress disclosure. If no safe complete publication is
+available, return unavailable without a claimed publication. Mixed table
+progress cannot produce status ok under this profile.
 
 ### Opaque Truss receipt visibility for a held publication
 
@@ -431,9 +442,19 @@ below the effective lower bound returns `recovery_required/HISTORY_EXPIRED` with
 empty rows and `complete: false`; and a `history` request whose evidence is
 position-less, lies at or below that lower bound, or cannot be proved absent
 when `earliest_after > 0` likewise returns `recovery_required/HISTORY_EXPIRED`.
-Late events and snapshot visibility (PRD Q3), actual retention periods (PRD Q10),
-and lists, counts, work limits, waiting, hidden rows and cursors (PRD Q11)
-remain open.
+Per the 2026-12-12 owner decision (PRD Q11), the drafted native read boundary
+in this contract is accepted: bounded `list`, `count`, related `count`, and work
+limits (oversized results are cut off and marked incomplete, never shown as
+complete); no waiting (immediate `not_ready`/`PROGRESS_BEHIND`, the caller
+retries); hidden rows read as `ok`/empty and edges with hidden endpoints are
+excluded; hidden properties are denied (`denied`/`NOT_PERMITTED`); store errors
+return `unavailable`/`STORE_UNAVAILABLE`; unsupported delegation returns
+`unsupported`/`DELEGATION_UNSUPPORTED` without service-principal fallback; and a
+changed policy invalidates a cursor (`recovery_required`/`CURSOR_INVALID`).
+Local conformance tests run against an injected policy port and do not claim
+Unity Catalog security or Databricks end-user delegation. Late events and
+snapshot visibility (PRD Q3), feed/publisher boundaries (PRD Q9), and actual
+retention periods (PRD Q10) remain open.
 
 ## Error Semantics
 
@@ -465,7 +486,7 @@ indicating whether the requested identity exists.
 
 ## Validation Checklist
 
-- [ ] Owner reviews count, paging, wait and disclosure proposals (PRD Q11).
+- [x] Owner reviews count, paging, wait and disclosure proposals (PRD Q11 — accepted 2026-12-12; local tests use an injected policy port and claim no Unity Catalog security).
 - [ ] Corpus includes exact successful and refused read outcomes.
 - [ ] Adapter proves effective user policy across all operations.
 - [ ] Platform evidence establishes immutable publication reads and continuation.

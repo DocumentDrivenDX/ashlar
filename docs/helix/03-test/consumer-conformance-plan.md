@@ -33,7 +33,7 @@ requirements stay visible until implemented.
 | Level | Coverage target | Gate |
 | --- | --- | --- |
 | Fixture validation | Unique case IDs, native identities/events, valid `"runs"`/`"not built"` statuses, existing named tests, and every claimed criterion covered (`tests/test_consumer_conformance_corpus.py`) | Every PR (no Spark) |
-| Local Delta contract | Executable publication, stale bulk bootstrap refusal, singleton, bounded 1-/2-hop traversal, history, changes-since and expired-history cases on real local Delta (`tests/test_native_whole_entity_delta_conformance.py`) | Before boundary conformance claim |
+| Local Delta contract | Executable publication, stale bulk bootstrap refusal, singleton, bounded 1-/2-hop traversal, list, count, related count, work cap, progress readiness, outage/delegation classification, injected policy port, cursor invalidation, history, changes-since and expired-history cases on real local Delta (`tests/test_native_whole_entity_delta_conformance.py`) | Before boundary conformance claim |
 | Platform integration | Real catalog publication failure/recovery, Unity Catalog policy delegation and progress visibility | Before Databricks support claim |
 | Query feasibility | Workload, plans, runtime and measurements for US-003-AC5 | Before performance acceptance |
 
@@ -126,19 +126,19 @@ every criterion claimed in the table below is covered by at least one case.
 | US-003-AC3 | `READ-parallel` | runs | Local Delta contract (`read_traverse`, 2-hop `paths` preserving edge identities) |
 | US-003-AC4 | `READ-cycle` | runs | Local Delta contract (`read_traverse`, fixed depth-2 cycle-bounded) |
 | US-003-AC5 | No fixture substitute | Platform feasibility | Target/runtime, corpus workload and query evidence |
-| US-003-AC6 | `READ-list-cap`, `READ-count`, `READ-related-count`, `READ-work-cap` | not built | Missing native list/count/work-limit reads |
-| US-003-AC7 | `READ-behind`, `READ-satisfied` | not built | Missing `minimumProgress`/`waitMs` readiness gate |
-| US-003-AC8 | `READ-empty`, `READ-denied`, `READ-outage`, `READ-delegation` | partial (2 runs, 2 not built) | Authorized empty & denied lookup run on local Delta; outage classification & delegation not built |
-| US-003-AC9 | `READ-policy-lookup`, `READ-policy-list`, `READ-policy-traverse`, `READ-policy-count`, `READ-policy-property`, `READ-cursor-policy` | not built | Missing row/property policy enforcement and native cursor-policy read boundary |
+| US-003-AC6 | `READ-list-cap`, `READ-count`, `READ-related-count`, `READ-work-cap` | runs | Local Delta contract (`read_list`, `read_count`, `execute_read` with `RESULT_LIMIT` and `WORK_LIMIT`) |
+| US-003-AC7 | `READ-behind`, `READ-satisfied` | runs | Local Delta contract (`execute_read` / `read_lookup`, immediate `PROGRESS_BEHIND` without waiting per 2026-12-12 PRD Q11) |
+| US-003-AC8 | `READ-empty`, `READ-denied`, `READ-outage`, `READ-delegation` | runs | Local Delta contract with injected policy/delegation port (`STORE_UNAVAILABLE`, `DELEGATION_UNSUPPORTED`); Unity Catalog end-user delegation separately |
+| US-003-AC9 | `READ-policy-lookup`, `READ-policy-list`, `READ-policy-traverse`, `READ-policy-count`, `READ-policy-property`, `READ-cursor-policy` | runs | Local Delta contract via injected `ReadPolicy` port (no Unity Catalog security/delegation claimed; Databricks UC policy separately) |
 | US-003-AC10 | `READ-changes`, `READ-expired` | runs | Local Delta contract (`read_changes` + per-feed `earliest_after` lower bound); actual retention periods open (PRD Q10) |
 
 The existing story requirements remain authoritative. Additional native rules
 (`PUB-replace-absent`, `PUB-delivery-conflict`, `PUB-delete-carrier`) also run
 on local Delta. These cases exercise specific examples; they do not exhaust
-each criterion. Complete boundary coverage still requires the not-built read
-operations (lists, counts, work limits, waiting, hidden rows, cursors — PRD Q11),
-actual retention period decisions (PRD Q10/Q6), and platform integration
-evidence on Databricks.
+each criterion. Policy cases run against an injected `ReadPolicy` port and claim
+no Databricks Unity Catalog security or end-user delegation. Actual retention
+period decisions (PRD Q10/Q6), feed/publisher boundaries (PRD Q9), and platform
+integration evidence on Databricks remain separate gates.
 
 ## Implementation Order
 

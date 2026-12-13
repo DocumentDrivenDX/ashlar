@@ -280,7 +280,7 @@ from selecting a hot database. Retention and audit duration remain open.
 | --- | --- | --- | --- |
 | Q9 | Feed ordering, transaction boundaries, version scope, conflict policy and resumable cursor guarantees? | Producer and Ashlar leads | Publication Contract |
 | Q10 | Actual history retention periods? (2026-12-12 owner decision: delete markers are kept without expiry; each feed records its earliest readable point; a bulk reload older than what the feed still holds is refused with recovery required unless a new epoch is declared. Actual retention periods are not decided.) | Data owner | History and recovery design |
-| Q11 | Which bounded lists/counts, authorization disclosure policy and minimum-position wait policy? | Pilot consumer and governance owners | Consumer read Contract |
+| Q11 | Which bounded lists/counts, authorization disclosure policy and minimum-position wait policy? (2026-12-12 owner decision: accepted CONTRACT-002 native read contract — bounded list, count, related count, and work limits where oversized results are truncated and marked incomplete rather than complete; no waiting, returning immediate `not_ready`/`PROGRESS_BEHIND` so the caller retries; hidden rows read as `ok`/empty and edges with hidden endpoints are excluded; hidden properties are denied; store errors return `unavailable`; unsupported delegation returns `unsupported`; policy changes invalidate cursors. Local policy tests use an injected policy port and do not claim Unity Catalog security.) | Pilot consumer and governance owners | Consumer read Contract |
 
 ### Owner decisions recorded (2026-12-12)
 
@@ -294,10 +294,23 @@ from selecting a hot database. Retention and audit duration remain open.
    (`RECOVERY_REQUIRED`) unless a new epoch is declared. Actual retention
    periods remain undecided.
 
-Lists, counts, work limits, waiting, hidden rows, and cursors remain open
-(Q9/Q11) and are not decided here. Q2 retains identity scope and parallel-edge
-decisions; Q3 retains late events, actual retention periods, and snapshot
-visibility; Q10 retains actual retention periods. Consumer proposals inform
+3. **Native read boundary, bounds, waiting, disclosure and cursors (Q11 / CONTRACT-002):**
+   The owner accepted the drafted native read contract (`CONTRACT-002`) on
+   2026-12-12: bounded `list`, `count`, related `count`, and work limits (a
+   result too large is cut off and marked incomplete, never shown as complete);
+   no waiting (immediate `not_ready`/`PROGRESS_BEHIND`, the caller retries);
+   hidden rows read as `ok`/empty and edges with hidden endpoints are excluded;
+   hidden properties are denied (`denied`/`NOT_PERMITTED`); store errors return
+   `unavailable`/`STORE_UNAVAILABLE`; unsupported delegation returns
+   `unsupported`/`DELEGATION_UNSUPPORTED` without service-principal fallback;
+   and a changed policy invalidates a cursor (`recovery_required`/`CURSOR_INVALID`).
+   Local policy tests exercise an injected policy port and do not claim Unity
+   Catalog security or Databricks end-user delegation.
+
+Q2 retains identity scope and parallel-edge decisions; Q3 retains late events,
+actual retention periods, and snapshot visibility; Q9 retains feed ordering,
+transaction boundaries, version scope, conflict policy, and resumable feed
+cursor guarantees; Q10 retains actual retention periods. Consumer proposals inform
 open questions without closing them. Each deployment must resolve Q1 through a
 pinned supported UMF profile; an unavailable source/engine must not block
 independent model/query work.
