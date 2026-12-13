@@ -3,7 +3,7 @@ ddx:
   id: CONTRACT-002
   type: contract
   activity: design
-  status: draft
+  status: accepted
   authoring:
     home: repo
   links:
@@ -15,8 +15,8 @@ ddx:
 
 **Contract ID**: CONTRACT-002
 **Type**: boundary
-**Version**: proposed ashlar-read/0.1
-**Status**: Draft
+**Version**: ashlar-read/0.1
+**Status**: Accepted (2026-12-12)
 **Related**: QUERY-01–QUERY-09; US-003; CONTRACT-001
 
 ## Purpose
@@ -311,12 +311,12 @@ Fixtures simulate policy; they do not prove end-user delegation on Databricks.
 | Request | `{operation, args, limit, workLimit, waitMs, minimumProgress, context, cursor?}` | yes except cursor | No unbounded requests |
 | operation | lookup, list, traverse, count, history, changes | yes | Only shapes below |
 | limit | integer 1–100 | yes | Maximum returned rows/groups/paths |
-| workLimit | positive integer | yes | Profile-declared maximum candidate items examined; exceeding gives incomplete, never exact success |
+| workLimit | positive integer | yes | Profile-declared maximum visible candidate items examined; exceeding gives incomplete, never exact success |
 | waitMs | integer 0–30000 | yes | Accepted 2026-12-12 (PRD Q11): no waiting; behind progress returns immediate `not_ready`/`PROGRESS_BEHIND` and the caller retries |
-| minimumProgress | array of CONTRACT-001 progress entries | yes | Empty allows latest complete publication |
-| context | `{principal, policyRevision}` | yes | Authenticated principal and effective policy revision; caller strings alone do not authenticate |
-| cursor | opaque string | optional | Bound to request, publication and authorization context |
-| Response | `{status, code?, rows, complete, publication?, progress, cursor?}` | yes except optional members | rows array; progress vector; no fabricated boundary |
+| minimumProgress | mapping of `feed -> {epoch, position}` | yes | Empty mapping `{}` allows latest complete publication |
+| context | `{principal, policyRevision}` | yes | Authenticated caller principal and context metadata; effective policy revision is supplied by the policy port, never trusted from caller text alone |
+| cursor | opaque signed string | optional | HMAC-signed token bound to request, publication, principal, and effective policy revision |
+| Response | `{status, code?, rows, complete, publication_id?, source_progress, cursor?}` | yes except optional members | rows array; progress mapping; no fabricated boundary |
 | status | ok, incomplete, not_ready, denied, unavailable, unsupported, recovery_required | yes | Distinct execution and refusal outcomes |
 | complete | boolean | yes | true only for a completed authorized answer at the declared boundary |
 
@@ -336,11 +336,11 @@ without confirming hidden entity existence. Policy changes invalidate cursors.
 | Operation | args | Result semantics |
 | --- | --- | --- |
 | lookup | `{identity}` | Zero or one visible entity; absent or policy-hidden entity yields ok/empty |
-| list | `{type, equals: object}` | Visible nodes of type matching exact property equality; hidden filter properties denied |
-| traverse | `{start, steps, mode}` | steps array of 1 or 2 `{edgeType, direction}`; direction out/in; mode nodes/paths |
-| count | `{type, groupProperty, related?}` | related optional `{edgeType, direction, groupProperty}`; group visible starts or related endpoints |
-| history | `{identity, version}` | Exact retained visible version; expired evidence returns recovery_required |
-| changes | `{feed, epoch, after}` | Accepted logical history strictly after the position, through chosen publication |
+| list | `{source_system, type_id, equals: object}` | Visible objects of `(source_system, type_id)` matching exact property equality; hidden filter properties denied |
+| traverse | `{start, steps, mode}` | `steps` array of 1 or 2 `{rel_type_id, direction}`; direction out/in; mode nodes/paths |
+| count | `{source_system, type_id, groupProperty, related?}` | `related` optional `{rel_type_id, direction, groupProperty}`; group visible starts or related endpoints |
+| history | `{identity, entity_version}` | Exact retained visible version under current permissions; expired evidence returns recovery_required |
+| changes | `{feed, epoch, after}` | Accepted visible logical history strictly after the position under current permissions, through chosen publication |
 
 Traverse mode nodes returns distinct terminal identities. Paths returns distinct
 edge-identity sequences including their node sequence. Revisited nodes are allowed
