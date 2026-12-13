@@ -574,6 +574,29 @@ def test_native_apply_manifest_visibility_replay_and_pinned_singleton(native):
             assert edge['entity_version'] == '1' and edge['props_json'] == '{}'
             assert [edge[name] for name in ('source_type', 'source_id', 'target_type', 'target_id')] == [
                 '1', '1', '1', '2']
+            # CONTRACT-001 ENDPOINT_INVALID on node deletion with surviving incident edges.
+            dangling_node_delete = {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'delete-node-with-edges',
+                'entity_kind': 'object',
+                'type_id': '1',
+                'id': '2',
+                'entity_version': '2',
+                'operation': 'delete',
+                'props_json': '{"23":"second"}',
+                'retained_json': '{}',
+            }
+            heads_at_1 = owner.heads()
+            with pytest.raises(ApplyError, match='Dangling typed endpoint at completed transaction'):
+                graph_sql_plan(
+                    after,
+                    make_batch('native-feed', 'epoch-1', 'refused-delete-node-with-edges', [dangling_node_delete]),
+                    tables, materialized_at=CLOCK, schema_policy=admit,
+                )
+            assert owner.heads() == heads_at_1
         # Exact source replay produces no native statement.
         replay, repeated_steps = graph_sql_plan(after, batch, tables, materialized_at=CLOCK, schema_policy=admit)
         assert replay == after and repeated_steps == []
@@ -584,16 +607,57 @@ def test_native_apply_manifest_visibility_replay_and_pinned_singleton(native):
     assert lookup('native-2', 'object', 1, 1)['props_json'] == '{"23":"updated","24":null}'
     assert lookup('native-1', 'object', 1, 1)['props_json'] == '{"23":"first"}'
 
-    # Executable read cases from consumer-conformance.json: READ-isolated, READ-empty, READ-denied.
+    # Executable read cases from consumer-conformance.json: READ-isolated, READ-empty, READ-denied
+    # via both read_singleton and the accepted CONTRACT-002 execute_read boundary.
+    supported_revisions = {'whole-fixture': corpus['supportedRevisions']['whole-fixture']}
+
     isolated = read_cases['READ-isolated']
     iso_id = isolated['request']['args']['identity']
     iso_row = lookup(isolated['publication'], iso_id['entity_kind'], iso_id['type_id'], iso_id['id'])
     for field, value in isolated['expected']['row'].items():
         assert iso_row[field] == value
+    iso_req = isolated['request']
+    iso_api = execute_read(
+        executor, backend, owner, owner.vector(isolated['publication']),
+        _policy_from_setup(owner, isolated.get('setup', {})),
+        publication_id=isolated['publication'], tables=tables,
+        operation=iso_req['operation'], args=iso_req['args'],
+        limit=iso_req['limit'], work_limit=iso_req['workLimit'],
+        wait_ms=iso_req['waitMs'], minimum_progress=iso_req['minimumProgress'],
+        context=_read_context_from_request(iso_req, owner.context),
+        supported_profiles=[corpus['tableProfile']], supported_revisions=supported_revisions,
+    )
+    assert (iso_api.status, iso_api.code, iso_api.complete, iso_api.publication_id) == (
+        'ok', None, True, isolated['expected']['publication_id'],
+    )
+    assert _plain(iso_api.source_progress) == isolated['expected']['source_progress']
+    assert _plain(iso_api.rows) == [{
+        'source_system': 'whole-fixture',
+        'type_id': 1,
+        'id': 3,
+        'entity_version': 1,
+        'props_json': '{"23":"isolated"}',
+        'retained_json': '{}',
+    }]
 
     empty_case = read_cases['READ-empty']
     empty_id = empty_case['request']['args']['identity']
     assert lookup(empty_case['publication'], empty_id['entity_kind'], empty_id['type_id'], empty_id['id']) is None
+    empty_req = empty_case['request']
+    empty_api = execute_read(
+        executor, backend, owner, owner.vector(empty_case['publication']),
+        _policy_from_setup(owner, empty_case.get('setup', {})),
+        publication_id=empty_case['publication'], tables=tables,
+        operation=empty_req['operation'], args=empty_req['args'],
+        limit=empty_req['limit'], work_limit=empty_req['workLimit'],
+        wait_ms=empty_req['waitMs'], minimum_progress=empty_req['minimumProgress'],
+        context=_read_context_from_request(empty_req, owner.context),
+        supported_profiles=[corpus['tableProfile']], supported_revisions=supported_revisions,
+    )
+    assert (empty_api.status, empty_api.code, empty_api.complete, empty_api.rows, empty_api.publication_id) == (
+        'ok', None, True, (), empty_case['expected']['publication_id'],
+    )
+    assert _plain(empty_api.source_progress) == empty_case['expected']['source_progress']
 
     denied = read_cases['READ-denied']
     denied_id = denied['request']['args']['identity']
@@ -602,6 +666,22 @@ def test_native_apply_manifest_visibility_replay_and_pinned_singleton(native):
     with pytest.raises(EXCEPTIONS[denied_err['exception']], match=denied_err['match']):
         lookup(denied['publication'], denied_id['entity_kind'], denied_id['type_id'], denied_id['id'],
                context=object())
+    assert len(executor.calls) == calls_before
+    denied_req = denied['request']
+    denied_api = execute_read(
+        executor, backend, owner, owner.vector(denied['publication']),
+        _policy_from_setup(owner, denied['setup']),
+        publication_id=denied['publication'], tables=tables,
+        operation=denied_req['operation'], args=denied_req['args'],
+        limit=denied_req['limit'], work_limit=denied_req['workLimit'],
+        wait_ms=denied_req['waitMs'], minimum_progress=denied_req['minimumProgress'],
+        context=_read_context_from_request(denied_req, owner.context),
+        supported_profiles=[corpus['tableProfile']], supported_revisions=supported_revisions,
+    )
+    assert (denied_api.status, denied_api.code, denied_api.complete, denied_api.rows, denied_api.publication_id) == (
+        'denied', denied_err['code'], False, (), None,
+    )
+    assert _plain(denied_api.source_progress) == denied['expected']['source_progress']
     assert len(executor.calls) == calls_before
 
     # Executable refusal & delete-replay cases from consumer-conformance.json against native-2.
@@ -640,6 +720,28 @@ def test_native_apply_manifest_visibility_replay_and_pinned_singleton(native):
     with pytest.raises(ApplyError, match='Replace requires a live entity'):
         graph_sql_plan(state, make_batch('native-feed', 'epoch-1', 'replace-tombstoned', [replace_after_delete]),
                        tables, materialized_at=CLOCK, schema_policy=admit)
+    # US-004-AC4: unsupported revision followed by a supported dependent change refuses the whole batch.
+    rev_event = pub_cases['PUB-revision']['actions'][0]['events'][0]
+    dependent_supported = {
+        'kind': 'event',
+        'source_profile': 'ashlar-whole-entity/0.1',
+        'source_system': 'whole-fixture',
+        'schema_revision': 'fixture-schema-1',
+        'delivery_id': 'dependent-after-unsupported',
+        'entity_kind': 'object',
+        'type_id': '1',
+        'id': '3',
+        'entity_version': '2',
+        'operation': 'replace',
+        'props_json': '{"23":"must-not-apply"}',
+        'retained_json': '{}',
+    }
+    with pytest.raises(PermissionError, match='Unsupported fixture revision'):
+        graph_sql_plan(
+            state,
+            make_batch('native-feed', 'epoch-1', 'refused-rev-with-dependent', [rev_event, dependent_supported]),
+            tables, materialized_at=CLOCK, schema_policy=admit,
+        )
     assert owner.heads() == heads_before
     assert manifest_version() == manifest_before
 
@@ -1731,8 +1833,8 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
         )
         assert [r['position'] for r in pub4_changes.rows] == ['2', '3', '4']
 
-        # 6. Execute declared new epoch ('epoch-2') bulk reload on real Delta, inserting
-        # non-tombstoned (1, 2) and atomically upgrading tombstone (1, 1) from v3 to v4.
+        # 6. Confirm undeclared epoch change and resurrection of tombstoned (1, 1) both refuse
+        # with RECOVERY_REQUIRED before executing the valid declared new epoch ('epoch-2') reload.
         new_epoch_snapshot = {
             'source_progress': {'native-feed': {'epoch': 'epoch-2', 'position': '1'}},
             'object_current': [{
@@ -1760,6 +1862,47 @@ def test_native_history_changes_and_stale_bootstrap(native, tmp_path):
                 'source_delivery_id': 'ep2-1-4',
             }],
         }
+        with pytest.raises(BootstrapError) as undeclared_exc:
+            bootstrap_sql_plan(
+                state4, new_epoch_snapshot, tables,
+                prior_progress={'native-feed': {'epoch': 'epoch-1', 'position': '4'}},
+                prior_retention=retention_one,
+                materialized_at=CLOCK,
+                schema_policy=admit,
+                batch_id='bootstrap-undeclared-ep2',
+            )
+        assert undeclared_exc.value.code == 'RECOVERY_REQUIRED'
+
+        resurrect_snapshot = {
+            'source_progress': {'native-feed': {'epoch': 'epoch-2', 'position': '1'}},
+            'object_current': [{
+                'source_system': 'whole-fixture',
+                'type_id': 1,
+                'id': 1,
+                'entity_version': 4,
+                'schema_revision': 'fixture-schema-1',
+                'props_json': '{"23":"resurrected"}',
+                'retained_json': '{}',
+                'logical_key_json': '[]',
+                'source_feed': 'native-feed',
+                'source_epoch': 'epoch-2',
+                'source_delivery_id': 'ep2-resurrect-1-4',
+            }],
+            'edge_current': [],
+            'tombstone': [],
+        }
+        with pytest.raises(BootstrapError) as resurrect_exc:
+            bootstrap_sql_plan(
+                state4, resurrect_snapshot, tables,
+                prior_progress={'native-feed': {'epoch': 'epoch-1', 'position': '4'}},
+                prior_retention=retention_one,
+                materialized_at=CLOCK,
+                schema_policy=admit,
+                declared_new_epochs={'native-feed': ('epoch-1', 'epoch-2')},
+                batch_id='bootstrap-resurrect-ep2',
+            )
+        assert resurrect_exc.value.code == 'RECOVERY_REQUIRED'
+
         boot_result, boot_steps = bootstrap_sql_plan(
             state4, new_epoch_snapshot, tables,
             prior_progress={'native-feed': {'epoch': 'epoch-1', 'position': '4'}},
@@ -1895,7 +2038,9 @@ def _assert_read_case_result(result, expected, case_id):
     assert _plain(result.rows) == expected['rows'], case_id
 
 
-def _policy_from_setup(owner, setup, *, policy_revision='policy1', cursor_secret=None):
+def _policy_from_setup(
+    owner, setup, *, policy_revision='policy1', cursor_secret=None, earliest_after_by_feed=None,
+):
     return InjectedReadPolicy(
         bind_descriptor_fn=owner.bind_descriptor,
         authorize_row_fn=owner.authorize_row,
@@ -1906,6 +2051,7 @@ def _policy_from_setup(owner, setup, *, policy_revision='policy1', cursor_secret
         hidden_properties=setup.get('hiddenProperties', ()),
         continuation_supported=setup.get('continuationSupported', False),
         cursor_secret=cursor_secret,
+        earliest_after_by_feed=earliest_after_by_feed,
     )
 
 
@@ -2030,6 +2176,68 @@ def test_native_list_count_and_work_cap(native, tmp_path):
         )
         assert _plain(pinned_pub1_count.rows) == read_cases['READ-count']['expected']['rows']
 
+        # Non-empty equals filtering (exact string and explicit null, no coercion),
+        # list WORK_LIMIT, and count RESULT_LIMIT pagination with signed cursor on real Delta.
+        filtered_alpha = execute_read(
+            executor, backend, owner, owner.vector(pub2_id), _policy_from_setup(owner, {}),
+            publication_id=pub2_id, tables=tables, operation='list',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'equals': {'23': 'alpha'}},
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (filtered_alpha.status, filtered_alpha.complete) == ('ok', True)
+        assert [r['id'] for r in filtered_alpha.rows] == [1, 3]
+
+        filtered_null = execute_read(
+            executor, backend, owner, owner.vector(pub2_id), _policy_from_setup(owner, {}),
+            publication_id=pub2_id, tables=tables, operation='list',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'equals': {'23': None}},
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (filtered_null.status, filtered_null.complete) == ('ok', True)
+        assert [r['id'] for r in filtered_null.rows] == [5]
+
+        list_work_cap = execute_read(
+            executor, backend, owner, owner.vector(pub2_id), _policy_from_setup(owner, {}),
+            publication_id=pub2_id, tables=tables, operation='list',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'equals': {}},
+            limit=100, work_limit=1, wait_ms=0, minimum_progress={},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (list_work_cap.status, list_work_cap.code, list_work_cap.complete, list_work_cap.rows, list_work_cap.cursor) == (
+            'incomplete', 'WORK_LIMIT', False, (), None,
+        )
+
+        count_pol = _policy_from_setup(
+            owner, {'continuationSupported': True}, cursor_secret=b'local-delta-count-cursor-key-32b',
+        )
+        count_page1 = execute_read(
+            executor, backend, owner, owner.vector(pub2_id), count_pol,
+            publication_id=pub2_id, tables=tables, operation='count',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'groupProperty': '23'},
+            limit=2, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (count_page1.status, count_page1.code, count_page1.complete) == ('incomplete', 'RESULT_LIMIT', False)
+        assert count_page1.cursor is not None
+        assert _plain(count_page1.rows) == [{'missing': True, 'count': 1}, {'group': None, 'count': 1}]
+
+        count_page2 = execute_read(
+            executor, backend, owner, owner.vector(pub2_id), count_pol,
+            publication_id=pub2_id, tables=tables, operation='count',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'groupProperty': '23'},
+            limit=2, work_limit=1000, wait_ms=0, minimum_progress={},
+            cursor=count_page1.cursor, context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (count_page2.status, count_page2.code, count_page2.complete, count_page2.cursor) == ('ok', None, True, None)
+        assert _plain(count_page2.rows) == [{'group': 'alpha', 'count': 2}]
+
 
 def test_native_progress_outage_and_delegation(native, tmp_path):
     """READ-behind, READ-satisfied, READ-outage, READ-delegation on real local Delta."""
@@ -2141,6 +2349,53 @@ def test_native_progress_outage_and_delegation(native, tmp_path):
         )
         _assert_read_case_result(deleg_res, deleg_case['expected'], 'READ-delegation')
         assert len(executor.calls) == calls_before
+
+        # 4. CONTRACT-002 PROGRESS_INCOMPARABLE (unknown feed and mismatched epoch) and
+        # INVALID_REQUEST (invalid bound and unknown operation, zero SQL) on real local Delta.
+        for bad_prog in (
+            {'other-feed': {'epoch': 'epoch-1', 'position': '1'}},
+            {'native-feed': {'epoch': 'epoch-99', 'position': '1'}},
+        ):
+            incomp = execute_read(
+                executor, backend, owner, owner.vector(pub_id), _policy_from_setup(owner, {}),
+                publication_id=pub_id, tables=tables,
+                operation=behind_req['operation'], args=behind_req['args'],
+                limit=behind_req['limit'], work_limit=behind_req['workLimit'],
+                wait_ms=behind_req['waitMs'], minimum_progress=bad_prog,
+                context=_read_context_from_request(behind_req, owner.context),
+                supported_profiles=[corpus['tableProfile']],
+                supported_revisions=supported_revisions,
+            )
+            assert (incomp.status, incomp.code, incomp.complete, incomp.rows, incomp.publication_id) == (
+                'recovery_required', 'PROGRESS_INCOMPARABLE', False, (), pub_id,
+            )
+            assert _plain(incomp.source_progress) == {'native-feed': {'epoch': 'epoch-1', 'position': '2'}}
+
+        calls_before_invalid = len(executor.calls)
+        bad_bound = execute_read(
+            executor, backend, owner, owner.vector(pub_id), _policy_from_setup(owner, {}),
+            publication_id=pub_id, tables=tables,
+            operation=behind_req['operation'], args=behind_req['args'],
+            limit=0, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=_read_context_from_request(behind_req, owner.context),
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        bad_op = execute_read(
+            executor, backend, owner, owner.vector(pub_id), _policy_from_setup(owner, {}),
+            publication_id=pub_id, tables=tables,
+            operation='unknown-op', args={},
+            limit=10, work_limit=100, wait_ms=0, minimum_progress={},
+            context=_read_context_from_request(behind_req, owner.context),
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        for bad in (bad_bound, bad_op):
+            assert (bad.status, bad.code, bad.complete, bad.rows, bad.publication_id) == (
+                'unsupported', 'INVALID_REQUEST', False, (), None,
+            )
+            assert _plain(bad.source_progress) == {}
+        assert len(executor.calls) == calls_before_invalid
 
 
 def test_native_policy_and_cursor_invalidation(native, tmp_path):
@@ -2295,6 +2550,96 @@ def test_native_policy_and_cursor_invalidation(native, tmp_path):
             supported_revisions=supported_revisions,
         )
         assert (rel_hidden_b1.status, rel_hidden_b1.complete, rel_hidden_b1.rows) == ('ok', True, ())
+
+        # Edge lookup via execute_read: visible edge succeeds; edge with hidden endpoint B1 reads ok/empty.
+        edge_id = {'source_system': 'whole-fixture', 'entity_kind': 'edge', 'type_id': 11, 'id': 1}
+        vis_edge = execute_read(
+            executor, backend, owner, owner.vector(pub_id), _policy_from_setup(owner, {}),
+            publication_id=pub_id, tables=tables, operation='lookup',
+            args={'identity': edge_id},
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=new_ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (vis_edge.status, vis_edge.complete) == ('ok', True)
+        assert _plain(vis_edge.rows) == [{
+            'source_system': 'whole-fixture', 'rel_type_id': 11, 'id': 1,
+            'source_type': 1, 'source_id': 1, 'target_type': 2, 'target_id': 1,
+            'entity_version': 1, 'props_json': '{}', 'retained_json': '{}',
+        }]
+        hidden_ep_edge = execute_read(
+            executor, backend, owner, owner.vector(pub_id), hide_b1,
+            publication_id=pub_id, tables=tables, operation='lookup',
+            args={'identity': edge_id},
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=new_ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (hidden_ep_edge.status, hidden_ep_edge.complete, hidden_ep_edge.rows) == ('ok', True, ())
+
+        # Property hiding: unfiltered lookup and list redact hidden property '23';
+        # count and related count referencing hidden property '23' deny before SQL.
+        hide_prop23 = _policy_from_setup(owner, {'hiddenProperties': ['23']})
+        redacted_lookup = execute_read(
+            executor, backend, owner, owner.vector(pub_id), hide_prop23,
+            publication_id=pub_id, tables=tables, operation='lookup',
+            args={'identity': {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 1, 'id': 1}},
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=new_ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (redacted_lookup.status, redacted_lookup.complete) == ('ok', True)
+        assert redacted_lookup.rows[0]['props_json'] == '{}'
+
+        redacted_list = execute_read(
+            executor, backend, owner, owner.vector(pub_id), hide_prop23,
+            publication_id=pub_id, tables=tables, operation='list',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'equals': {}},
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=new_ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (redacted_list.status, redacted_list.complete) == ('ok', True)
+        assert [r['props_json'] for r in redacted_list.rows] == ['{}', '{}']
+
+        calls_before_count_deny = len(executor.calls)
+        for count_case_id in ('READ-count', 'READ-related-count'):
+            denied_count = execute_read(
+                executor, backend, owner, owner.vector(pub_id), hide_prop23,
+                publication_id=pub_id, tables=tables, operation='count',
+                args=read_cases[count_case_id]['request']['args'],
+                limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+                context=new_ctx, supported_profiles=[corpus['tableProfile']],
+                supported_revisions=supported_revisions,
+            )
+            assert (denied_count.status, denied_count.code, denied_count.complete, denied_count.rows) == (
+                'denied', 'NOT_PERMITTED', False, (),
+            )
+        assert len(executor.calls) == calls_before_count_deny
+
+        # US-003-AC9: continuation cursor bound to pub_id is rejected on a newer publication.
+        pub2_id = 'native-graph-cursor-pub-2'
+        pub2_row = dict(
+            owner.rows[pub_id],
+            publication_id=pub2_id,
+            source_progress_json=json.dumps({'native-feed': {'epoch': 'epoch-1', 'position': '3'}}),
+        )
+        owner.rows[pub2_id] = pub2_row
+        assert env['store'].commit(pub2_row, context=owner.context) == pub2_row
+        page2_changed_pub = execute_read(
+            executor, backend, owner, owner.vector(pub2_id), old_policy,
+            publication_id=pub2_id, tables=tables,
+            operation=cursor_req['operation'], args=cursor_req['args'],
+            limit=1, work_limit=cursor_req['workLimit'],
+            wait_ms=cursor_req['waitMs'], minimum_progress=cursor_req['minimumProgress'],
+            cursor=page1.cursor, context=old_ctx,
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (page2_changed_pub.status, page2_changed_pub.code, page2_changed_pub.complete, page2_changed_pub.rows) == (
+            'recovery_required', 'CURSOR_INVALID', False, (),
+        )
+        assert page2_changed_pub.publication_id == pub2_id
 
 
 def test_native_history_and_changes_policy_via_execute_read(native, tmp_path):
@@ -2455,5 +2800,63 @@ def test_native_history_and_changes_policy_via_execute_read(native, tmp_path):
         assert [r['delivery_id'] for r in ch.rows] == ['hp-2-1']
         assert ch.rows[0]['props_json'] == '{"24":"visible"}'
         assert ch.rows[0]['retained_json'] == '{"ok":1}'
+
+        # Expired history and changes via execute_read (including hidden identity returning
+        # HISTORY_EXPIRED uniformly when earliest_after > 0, plus changes PROGRESS_INCOMPARABLE
+        # and RESULT_LIMIT on real Delta).
+        exp_pol = _policy_from_setup(
+            owner,
+            {'hiddenIdentities': [hidden_obj]},
+            earliest_after_by_feed={('native-feed', 'epoch-1'): '3'},
+        )
+        for target_id in (2, 1):
+            h_exp = execute_read(
+                executor, backend, owner, owner.vector(pub_id), exp_pol,
+                publication_id=pub_id, tables=tables, operation='history',
+                args={
+                    'identity': {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 1, 'id': target_id},
+                    'entity_version': 1,
+                },
+                context=ctx, supported_profiles=[corpus['tableProfile']],
+                supported_revisions=supported_revisions,
+            )
+            assert (h_exp.status, h_exp.code, h_exp.complete, h_exp.rows) == (
+                'recovery_required', 'HISTORY_EXPIRED', False, (),
+            )
+
+        ch_exp = execute_read(
+            executor, backend, owner, owner.vector(pub_id), exp_pol,
+            publication_id=pub_id, tables=tables, operation='changes',
+            args={'feed': 'native-feed', 'epoch': 'epoch-1', 'after': '2'},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (ch_exp.status, ch_exp.code, ch_exp.complete, ch_exp.rows) == (
+            'recovery_required', 'HISTORY_EXPIRED', False, (),
+        )
+
+        ch_incomp = execute_read(
+            executor, backend, owner, owner.vector(pub_id), _policy_from_setup(owner, {}),
+            publication_id=pub_id, tables=tables, operation='changes',
+            args={'feed': 'native-feed', 'epoch': 'epoch-99', 'after': '0'},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (ch_incomp.status, ch_incomp.code, ch_incomp.complete, ch_incomp.rows) == (
+            'recovery_required', 'PROGRESS_INCOMPARABLE', False, (),
+        )
+
+        ch_capped = execute_read(
+            executor, backend, owner, owner.vector(pub_id), _policy_from_setup(owner, {}),
+            publication_id=pub_id, tables=tables, operation='changes',
+            args={'feed': 'native-feed', 'epoch': 'epoch-1', 'after': '0'},
+            limit=1, work_limit=1000, context=ctx,
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (ch_capped.status, ch_capped.code, ch_capped.complete, ch_capped.cursor) == (
+            'incomplete', 'RESULT_LIMIT', False, None,
+        )
+        assert [r['delivery_id'] for r in ch_capped.rows] == ['hp-1-1']
     finally:
         spark.sql('DROP DATABASE IF EXISTS ' + namespace + ' CASCADE').collect()
