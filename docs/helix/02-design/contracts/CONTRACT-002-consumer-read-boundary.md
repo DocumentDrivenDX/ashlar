@@ -357,13 +357,14 @@ value. With related, count distinct visible start identities per visible related
 property value, avoiding parallel-edge multiplication. Missing properties form a
 separate missing group; explicit null forms a null group. No coercion of values.
 
-Entity ordering compares signed 64-bit type and id numerically within each kind,
-not as ASCII text (so `10` sorts after `9`); path ordering by numeric edge-sequence
-order. Counts order by missing first, null second, then string group values; the
-synthetic count profile supports only missing/null/string groups. History orders by
-version; changes by source position, then identity. Orders are case-sensitive. For
-this fixture profile all sortable strings are ASCII; locale or Unicode
-collation is a future profile choice.
+Entities order by kind and then source as text, then type and id as signed
+64-bit numbers, not as ASCII text (so `10` sorts after `9`); path ordering is
+by numeric edge sequence. Counts order by missing first, null second, then
+string group values; the synthetic count profile supports only
+missing/null/string groups. History orders by version; changes by source
+position, then identity. Orders are case-sensitive. For this fixture profile
+all sortable strings are ASCII; locale or Unicode collation is a future
+profile choice.
 
 Result caps yield incomplete with complete false and a continuation cursor if
 safe continuation is supported, otherwise code RESULT_LIMIT. Count execution MUST
