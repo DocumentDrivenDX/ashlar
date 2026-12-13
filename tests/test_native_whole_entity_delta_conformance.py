@@ -32,6 +32,7 @@ from ashlar.recovery import RecoveryError, recover_whole_entity_state
 from ashlar.singleton import read_singleton
 from ashlar.source import jsonl_batches, records_digest
 from ashlar.staging import batch_row
+from ashlar.traverse import read_traverse
 from ashlar_host.graph_sql import graph_sql_plan
 from ashlar_host.schema_rows import fixture_columns
 
@@ -978,3 +979,421 @@ def test_native_two_independent_feeds(native):
         supported_profiles=[corpus['tableProfile']], supported_revisions=supported_revisions)
     assert row_a['props_json'] == '{"23":"from-a"}' and row_a['source_feed'] == 'feed-a'
     assert row_b['props_json'] == '{"23":"from-b"}' and row_b['source_feed'] == 'feed-b'
+
+
+def _plain(value):
+    if isinstance(value, (tuple, list)):
+        return [_plain(item) for item in value]
+    if hasattr(value, 'items'):
+        return {k: _plain(v) for k, v in value.items()}
+    return value
+
+
+def _events_from_publication(pub):
+    events = []
+    for obj in pub['object_current']:
+        events.append({
+            'kind': 'event',
+            'source_profile': 'ashlar-whole-entity/0.1',
+            'source_system': obj['source_system'],
+            'schema_revision': obj['schema_revision'],
+            'delivery_id': obj['source_delivery_id'],
+            'entity_kind': 'object',
+            'type_id': str(obj['type_id']),
+            'id': str(obj['id']),
+            'entity_version': str(obj['entity_version']),
+            'operation': 'create',
+            'props_json': obj['props_json'],
+            'retained_json': obj['retained_json'],
+        })
+    for edge in pub['edge_current']:
+        events.append({
+            'kind': 'event',
+            'source_profile': 'ashlar-whole-entity/0.1',
+            'source_system': edge['source_system'],
+            'schema_revision': edge['schema_revision'],
+            'delivery_id': edge['source_delivery_id'],
+            'entity_kind': 'edge',
+            'type_id': str(edge['rel_type_id']),
+            'id': str(edge['id']),
+            'entity_version': str(edge['entity_version']),
+            'operation': 'create',
+            'props_json': edge['props_json'],
+            'retained_json': edge['retained_json'],
+            'endpoints': [
+                {'type_id': str(edge['source_type']), 'id': str(edge['source_id'])},
+                {'type_id': str(edge['target_type']), 'id': str(edge['target_id'])},
+            ],
+        })
+    return events
+
+
+def test_native_bounded_traversal(native, tmp_path):
+    """READ-isolated-out, READ-two-hop, READ-parallel, READ-cycle on real local Delta."""
+    spark = native['spark']
+    corpus = load_corpus()
+    pub = corpus['publications']['graph']
+    pub_id = pub['publication_id']
+    read_cases = {c['id']: c for c in corpus['readCases']}
+
+    namespace = 'native_graph_conformance'
+    install_root = tmp_path / 'graph-installation'
+    install_root.mkdir(parents=True, exist_ok=True)
+    spark.sql('CREATE DATABASE ' + namespace).collect()
+    try:
+        columns = fixture_columns(ROOT)
+        tables = {role: 'spark_catalog.' + namespace + '.' + role for role in columns}
+        manifest = 'spark_catalog.' + namespace + '.manifest'
+        baseline = (ROOT / 'sql/ashlar-delta-v03/01-baseline.sql').read_text()
+        for role, source_name in BASELINE_TABLES:
+            qualified = manifest if role == 'manifest' else tables[role]
+            create_baseline_table(spark, qualified, baseline, source_name,
+                                  str(install_root / role), prove_refusals=False)
+        history_table = tables['whole_source_history']
+        spark.sql(
+            'CREATE TABLE ' + quote_table_identifier(history_table) + ' ('
+            + ','.join(col + ' ' + kind for col, kind in columns['whole_source_history'])
+            + ") USING DELTA LOCATION '" + str(install_root / 'whole_source_history') + "'"
+        ).collect()
+
+        owner = LocalFixtureCustody(spark, install_root, tables)
+        executor = SparkExecutor(spark)
+        manifest_uuid = spark.sql('DESCRIBE DETAIL ' + quote_table_identifier(manifest)).first().id
+        store = DeltaManifestStore(executor, owner, manifest, manifest_uuid)
+        schemas = {tables[r]: columns[r] for r in columns}
+        backend = NativeBackend(executor, owner, manifest, manifest_uuid, schemas)
+
+        def admit(change):
+            if change.feed != 'native-feed' or change.state.key.source != 'whole-fixture':
+                raise PermissionError('Source authority mismatch')
+            if change.state.schema_revision not in corpus['supportedRevisions']['whole-fixture']:
+                raise PermissionError('Unsupported fixture revision')
+
+        events = _events_from_publication(pub)
+        batch = make_batch('native-feed', 'epoch-1', 'graph-1', events)
+        state, steps = graph_sql_plan(empty_state(), batch, tables, materialized_at=CLOCK, schema_policy=admit)
+        for step in steps:
+            spark.sql(step['statement'], args=step['parameters']).collect()
+
+        row = dict(
+            publication_id=pub_id,
+            profile_version=pub['profile_version'],
+            table_versions_json=json.dumps(owner.heads()),
+            source_progress_json=json.dumps(pub['source_progress']),
+            schema_revisions_json=json.dumps(pub['schema_revisions']),
+            validation_report_json='{"complete":true}',
+            recorded_at=pub['recorded_at'],
+        )
+        owner.expected_by_pub[pub_id] = pub
+        owner.batches_by_pub[pub_id] = (batch,)
+        owner.rows[pub_id] = row
+        assert store.commit(row, context=owner.context) == row
+
+        supported_revisions = {'whole-fixture': corpus['supportedRevisions']['whole-fixture']}
+
+        def traverse(target_pub, start, trav_steps, mode, *, limit=100, work_limit=1000, context=None):
+            return read_traverse(
+                executor, backend, owner, owner.vector(target_pub), owner,
+                publication_id=target_pub,
+                object_table=tables['object_current'],
+                edge_table=tables['edge_current'],
+                source=start['source_system'],
+                start_type_id=start['type_id'],
+                start_id=start['id'],
+                steps=trav_steps,
+                mode=mode,
+                limit=limit,
+                work_limit=work_limit,
+                context=owner.context if context is None else context,
+                supported_profiles=[corpus['tableProfile']],
+                supported_revisions=supported_revisions,
+            )
+
+        # Drive all four conformance traversal cases directly from consumer-conformance.json.
+        for case_id in ('READ-isolated-out', 'READ-two-hop', 'READ-parallel', 'READ-cycle'):
+            case = read_cases[case_id]
+            assert case['publication'] == 'graph'
+            req = case['request']
+            result = traverse(
+                pub_id,
+                req['args']['start'],
+                req['args']['steps'],
+                req['args']['mode'],
+                limit=req['limit'],
+                work_limit=req['workLimit'],
+            )
+            expected = case['expected']
+            assert result.status == expected['status'], case_id
+            assert result.code == expected.get('code'), case_id
+            assert result.complete is expected['complete'], case_id
+            assert result.publication_id == expected['publication_id'], case_id
+            assert _plain(result.source_progress) == expected['source_progress'], case_id
+            assert _plain(result.rows) == expected['rows'], case_id
+
+        # READ-cycle in edge-sequence (paths) mode returns both depth-2 cyclic paths.
+        cycle_req = read_cases['READ-cycle']['request']
+        cycle_paths = traverse(
+            pub_id, cycle_req['args']['start'], cycle_req['args']['steps'], 'paths',
+            limit=cycle_req['limit'], work_limit=cycle_req['workLimit'],
+        )
+        assert cycle_paths.status == 'ok' and cycle_paths.complete is True
+        a1_id = {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 1, 'id': 1}
+        b1_id = {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 2, 'id': 1}
+        assert _plain(cycle_paths.rows) == [
+            {
+                'nodes': [a1_id, b1_id, a1_id],
+                'edges': [
+                    {'source_system': 'whole-fixture', 'entity_kind': 'edge', 'type_id': 11, 'id': 1},
+                    {'source_system': 'whole-fixture', 'entity_kind': 'edge', 'type_id': 13, 'id': 5},
+                ],
+            },
+            {
+                'nodes': [a1_id, b1_id, a1_id],
+                'edges': [
+                    {'source_system': 'whole-fixture', 'entity_kind': 'edge', 'type_id': 11, 'id': 2},
+                    {'source_system': 'whole-fixture', 'entity_kind': 'edge', 'type_id': 13, 'id': 5},
+                ],
+            },
+        ]
+
+        # Incoming two-hop traversal from C1 (3, 1) reverses direction cleanly.
+        c1 = {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 3, 'id': 1}
+        in_steps = [{'rel_type_id': 12, 'direction': 'in'}, {'rel_type_id': 11, 'direction': 'in'}]
+        in_nodes = traverse(pub_id, c1, in_steps, 'nodes')
+        assert in_nodes.status == 'ok' and in_nodes.complete is True
+        assert _plain(in_nodes.rows) == [a1_id]
+        in_paths = traverse(pub_id, c1, in_steps, 'paths')
+        assert [[(e['type_id'], e['id']) for e in p['edges']] for p in in_paths.rows] == [
+            [(12, 3), (11, 1)],
+            [(12, 3), (11, 2)],
+        ]
+
+        # Absent start node returns ok/empty; unauthorized context refuses before SQL.
+        absent = {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 1, 'id': 999}
+        absent_res = traverse(pub_id, absent, [{'rel_type_id': 11, 'direction': 'out'}], 'nodes')
+        assert absent_res.status == 'ok' and absent_res.complete is True and absent_res.rows == ()
+
+        a1 = read_cases['READ-two-hop']['request']['args']['start']
+        two_hop_steps = read_cases['READ-two-hop']['request']['args']['steps']
+        calls_before = len(executor.calls)
+        with pytest.raises(PermissionError, match='Denied'):
+            traverse(pub_id, a1, two_hop_steps, 'nodes', context=object())
+        assert len(executor.calls) == calls_before
+
+        # Result and work caps return explicit incomplete outcomes.
+        capped = traverse(pub_id, a1, two_hop_steps, 'nodes', limit=1)
+        assert capped.status == 'incomplete' and capped.code == 'RESULT_LIMIT' and capped.complete is False
+        assert _plain(capped.rows) == [read_cases['READ-two-hop']['expected']['rows'][0]]
+
+        work_capped = traverse(pub_id, a1, two_hop_steps, 'nodes', work_limit=1)
+        assert work_capped.status == 'incomplete' and work_capped.code == 'WORK_LIMIT'
+        assert work_capped.complete is False and work_capped.rows == ()
+
+        # US-003-AC1 exclusion: publish unrelated A2 (1,2) -> B2 (2,2) -> C3 (3,3) into Delta
+        # and assert READ-two-hop / READ-parallel from A1 exclude C3 while A2 reaches C3.
+        unrelated_events = [
+            {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'graph-a2-1',
+                'entity_kind': 'object',
+                'type_id': '1',
+                'id': '2',
+                'entity_version': '1',
+                'operation': 'create',
+                'props_json': '{"23":"other"}',
+                'retained_json': '{}',
+            },
+            {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'graph-b2-1',
+                'entity_kind': 'object',
+                'type_id': '2',
+                'id': '2',
+                'entity_version': '1',
+                'operation': 'create',
+                'props_json': '{"23":"other-bridge"}',
+                'retained_json': '{}',
+            },
+            {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'graph-c3-1',
+                'entity_kind': 'object',
+                'type_id': '3',
+                'id': '3',
+                'entity_version': '1',
+                'operation': 'create',
+                'props_json': '{"23":"z"}',
+                'retained_json': '{}',
+            },
+            {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'graph-e6-1',
+                'entity_kind': 'edge',
+                'type_id': '11',
+                'id': '6',
+                'entity_version': '1',
+                'operation': 'create',
+                'props_json': '{}',
+                'retained_json': '{}',
+                'endpoints': [{'type_id': '1', 'id': '2'}, {'type_id': '2', 'id': '2'}],
+            },
+            {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'graph-e7-1',
+                'entity_kind': 'edge',
+                'type_id': '12',
+                'id': '7',
+                'entity_version': '1',
+                'operation': 'create',
+                'props_json': '{}',
+                'retained_json': '{}',
+                'endpoints': [{'type_id': '2', 'id': '2'}, {'type_id': '3', 'id': '3'}],
+            },
+        ]
+        batch2 = make_batch('native-feed', 'epoch-1', 'graph-2', unrelated_events, cursor_before=batch.cursor_after)
+        state2, steps2 = graph_sql_plan(state, batch2, tables, materialized_at=CLOCK, schema_policy=admit)
+        for step in steps2:
+            spark.sql(step['statement'], args=step['parameters']).collect()
+        pub2_id = 'native-graph-2'
+        row2 = dict(
+            publication_id=pub2_id,
+            profile_version=pub['profile_version'],
+            table_versions_json=json.dumps(owner.heads()),
+            source_progress_json=json.dumps({'native-feed': {'epoch': 'epoch-1', 'position': '3'}}),
+            schema_revisions_json=json.dumps(pub['schema_revisions']),
+            validation_report_json='{"complete":true}',
+            recorded_at=pub['recorded_at'],
+        )
+        owner.rows[pub2_id] = row2
+        assert store.commit(row2, context=owner.context) == row2
+
+        a2 = {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 1, 'id': 2}
+        a2_res = traverse(pub2_id, a2, two_hop_steps, 'nodes')
+        assert a2_res.status == 'ok' and a2_res.complete is True
+        assert _plain(a2_res.rows) == [
+            {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 3, 'id': 3},
+        ]
+        a1_with_unrelated = traverse(pub2_id, a1, two_hop_steps, 'nodes')
+        assert _plain(a1_with_unrelated.rows) == read_cases['READ-two-hop']['expected']['rows']
+        a1_paths_with_unrelated = traverse(pub2_id, a1, two_hop_steps, 'paths')
+        assert _plain(a1_paths_with_unrelated.rows) == read_cases['READ-parallel']['expected']['rows']
+
+        # Deleted terminal node (C2 + incident edge 12/4) and deleted start node (A2 + incident edge 11/6),
+        # plus pinned snapshot isolation against native-graph-1 and native-graph-2.
+        delete_events = [
+            {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'graph-e4-2',
+                'entity_kind': 'edge',
+                'type_id': '12',
+                'id': '4',
+                'entity_version': '2',
+                'operation': 'delete',
+                'props_json': '{}',
+                'retained_json': '{}',
+                'endpoints': [{'type_id': '2', 'id': '1'}, {'type_id': '3', 'id': '2'}],
+            },
+            {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'graph-c2-2',
+                'entity_kind': 'object',
+                'type_id': '3',
+                'id': '2',
+                'entity_version': '2',
+                'operation': 'delete',
+                'props_json': '{"23":"y"}',
+                'retained_json': '{}',
+            },
+            {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'graph-e6-2',
+                'entity_kind': 'edge',
+                'type_id': '11',
+                'id': '6',
+                'entity_version': '2',
+                'operation': 'delete',
+                'props_json': '{}',
+                'retained_json': '{}',
+                'endpoints': [{'type_id': '1', 'id': '2'}, {'type_id': '2', 'id': '2'}],
+            },
+            {
+                'kind': 'event',
+                'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture',
+                'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'graph-a2-2',
+                'entity_kind': 'object',
+                'type_id': '1',
+                'id': '2',
+                'entity_version': '2',
+                'operation': 'delete',
+                'props_json': '{"23":"other"}',
+                'retained_json': '{}',
+            },
+        ]
+        batch3 = make_batch('native-feed', 'epoch-1', 'graph-3', delete_events, cursor_before=batch2.cursor_after)
+        _state3, steps3 = graph_sql_plan(state2, batch3, tables, materialized_at=CLOCK, schema_policy=admit)
+        for step in steps3:
+            spark.sql(step['statement'], args=step['parameters']).collect()
+        pub3_id = 'native-graph-3'
+        row3 = dict(
+            publication_id=pub3_id,
+            profile_version=pub['profile_version'],
+            table_versions_json=json.dumps(owner.heads()),
+            source_progress_json=json.dumps({'native-feed': {'epoch': 'epoch-1', 'position': '4'}}),
+            schema_revisions_json=json.dumps(pub['schema_revisions']),
+            validation_report_json='{"complete":true}',
+            recorded_at=pub['recorded_at'],
+        )
+        owner.rows[pub3_id] = row3
+        assert store.commit(row3, context=owner.context) == row3
+
+        # Deleted terminal node C2 is absent from both nodes and paths modes.
+        after_terminal_delete = traverse(pub3_id, a1, two_hop_steps, 'nodes')
+        assert _plain(after_terminal_delete.rows) == [
+            {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 3, 'id': 1},
+        ]
+        after_terminal_delete_paths = traverse(pub3_id, a1, two_hop_steps, 'paths')
+        assert [[(e['type_id'], e['id']) for e in p['edges']] for p in after_terminal_delete_paths.rows] == [
+            [(11, 1), (12, 3)],
+            [(11, 2), (12, 3)],
+        ]
+
+        # Deleted start node A2 returns ok/empty on native-graph-3.
+        deleted_start_res = traverse(pub3_id, a2, two_hop_steps, 'nodes')
+        assert deleted_start_res.status == 'ok' and deleted_start_res.complete is True
+        assert deleted_start_res.rows == ()
+
+        # Pinned reads on earlier publications remain isolated.
+        pinned_pub1 = traverse(pub_id, a1, two_hop_steps, 'nodes')
+        assert _plain(pinned_pub1.rows) == read_cases['READ-two-hop']['expected']['rows']
+        pinned_pub2 = traverse(pub2_id, a2, two_hop_steps, 'nodes')
+        assert _plain(pinned_pub2.rows) == [
+            {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 3, 'id': 3},
+        ]
+    finally:
+        spark.sql('DROP DATABASE IF EXISTS ' + namespace + ' CASCADE').collect()

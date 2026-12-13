@@ -33,7 +33,7 @@ requirements stay visible until implemented.
 | Level | Coverage target | Gate |
 | --- | --- | --- |
 | Fixture validation | Unique case IDs, native identities/events, valid `"runs"`/`"not built"` statuses, existing named tests, and every claimed criterion covered (`tests/test_consumer_conformance_corpus.py`) | Every PR (no Spark) |
-| Local Delta contract | Executable publication and singleton read cases on real local Delta (`tests/test_native_whole_entity_delta_conformance.py`) | Before boundary conformance claim |
+| Local Delta contract | Executable publication, singleton and bounded 1-/2-hop traversal cases on real local Delta (`tests/test_native_whole_entity_delta_conformance.py`) | Before boundary conformance claim |
 | Platform integration | Real catalog publication failure/recovery, Unity Catalog policy delegation and progress visibility | Before Databricks support claim |
 | Query feasibility | Workload, plans, runtime and measurements for US-003-AC5 | Before performance acceptance |
 
@@ -121,10 +121,10 @@ every criterion claimed in the table below is covered by at least one case.
 | US-004-AC6 | `READ-history`, `READ-changes`, `READ-expired` | not built | Missing `read_history`, `read_changes` and history retention lower bound |
 | US-004-AC7 | `PUB-endpoint`, `PUB-gap`, `PUB-authority` | runs | Local Delta contract (`plan_apply`, `recover_whole_entity_state`, `apply_outbox_transactions`) |
 | US-004-AC8 | `PUB-independent-feeds` | runs | Local Delta contract; protected source ACK & source-time instrumentation separately |
-| US-003-AC1 | `READ-two-hop` | not built | Missing native two-hop terminal-node traversal read |
-| US-003-AC2 | `READ-isolated`, `READ-isolated-out` | partial (1 runs, 1 not built) | Singleton runs on local Delta; one-hop outgoing traversal not built |
-| US-003-AC3 | `READ-parallel` | not built | Missing native two-hop path-enumeration read |
-| US-003-AC4 | `READ-cycle` | not built | Missing native fixed-depth cycle-bounded traversal read |
+| US-003-AC1 | `READ-two-hop` | runs | Local Delta contract (`read_traverse`, 2-hop `nodes`) |
+| US-003-AC2 | `READ-isolated`, `READ-isolated-out` | runs | Local Delta contract (`read_singleton` + `read_traverse`, 1-hop `nodes`) |
+| US-003-AC3 | `READ-parallel` | runs | Local Delta contract (`read_traverse`, 2-hop `paths` preserving edge identities) |
+| US-003-AC4 | `READ-cycle` | runs | Local Delta contract (`read_traverse`, fixed depth-2 cycle-bounded) |
 | US-003-AC5 | No fixture substitute | Platform feasibility | Target/runtime, corpus workload and query evidence |
 | US-003-AC6 | `READ-list-cap`, `READ-count`, `READ-related-count`, `READ-work-cap` | not built | Missing native list/count/work-limit reads |
 | US-003-AC7 | `READ-behind`, `READ-satisfied` | not built | Missing `minimumProgress`/`waitMs` readiness gate |
