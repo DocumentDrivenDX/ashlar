@@ -315,7 +315,7 @@ document remain draft proposals.
 | Request | `{operation, args, limit, workLimit, waitMs, minimumProgress, context, cursor?}` | yes except cursor | No unbounded requests |
 | operation | lookup, list, traverse, count, history, changes | yes | Only shapes below |
 | limit | integer 1–100 | yes | Maximum returned rows/groups/paths |
-| workLimit | positive integer | yes | Profile-declared maximum visible candidate items examined; exceeding gives incomplete, never exact success. Under an injected application-side policy port, hidden rows are still scanned before visibility filtering so the underlying storage fetch is not bounded by `workLimit`. |
+| workLimit | positive integer | yes | Read API rule: maximum visible candidate items examined; exceeding gives incomplete, never exact success. Hidden rows are still scanned before visibility filtering, so the underlying storage fetch is not bounded by `workLimit`. The older traversal function's SQL row limit is that function's own behaviour, not this rule, and a history point read only bound-checks `workLimit` while its fixed two-row point lookup runs. |
 | waitMs | integer 0–30000 | yes | Accepted 2026-12-12 (PRD Q11): no waiting; behind progress returns immediate `not_ready`/`PROGRESS_BEHIND` and the caller retries |
 | minimumProgress | mapping of `feed -> {epoch, position}` | yes | Empty mapping `{}` allows latest complete publication |
 | context | `{principal, policyRevision}` | yes | Authenticated caller principal and context metadata; effective policy revision is supplied by the policy port, never trusted from caller text alone |
@@ -357,11 +357,12 @@ value. With related, count distinct visible start identities per visible related
 property value, avoiding parallel-edge multiplication. Missing properties form a
 separate missing group; explicit null forms a null group. No coercion of values.
 
-Entity ordering is lexicographic by kind, type, key; path ordering by edge sequence.
-Counts order by missing first, null second, then string group values; the synthetic
-count profile supports only missing/null/string groups. History orders by version;
-changes by source position, then identity. Orders are case-sensitive. For this
-fixture profile all identifiers and sortable strings are ASCII; locale or Unicode
+Entity ordering compares signed 64-bit type and id numerically within each kind,
+not as ASCII text (so `10` sorts after `9`); path ordering by numeric edge-sequence
+order. Counts order by missing first, null second, then string group values; the
+synthetic count profile supports only missing/null/string groups. History orders by
+version; changes by source position, then identity. Orders are case-sensitive. For
+this fixture profile all sortable strings are ASCII; locale or Unicode
 collation is a future profile choice.
 
 Result caps yield incomplete with complete false and a continuation cursor if
