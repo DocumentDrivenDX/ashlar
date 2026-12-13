@@ -127,8 +127,8 @@ every criterion claimed in the table below is covered by at least one case.
 | US-003-AC4 | `READ-cycle` | runs | Local Delta contract (`read_traverse`, fixed depth-2 cycle-bounded) |
 | US-003-AC5 | No fixture substitute | Platform feasibility | Target/runtime, corpus workload and query evidence |
 | US-003-AC6 | `READ-list-cap`, `READ-count`, `READ-related-count`, `READ-work-cap` | runs | Local Delta contract (`read_list`, `read_count`, `execute_read` with `RESULT_LIMIT` and `WORK_LIMIT`) |
-| US-003-AC7 | `READ-behind`, `READ-satisfied` | not built | Missing `minimumProgress`/`waitMs` readiness gate |
-| US-003-AC8 | `READ-empty`, `READ-denied`, `READ-outage`, `READ-delegation` | partial (2 runs, 2 not built) | Authorized empty & denied lookup run on local Delta; outage classification & delegation not built |
+| US-003-AC7 | `READ-behind`, `READ-satisfied` | runs | Local Delta contract (`execute_read` / `read_lookup`, immediate `PROGRESS_BEHIND` without waiting per 2026-12-12 PRD Q11) |
+| US-003-AC8 | `READ-empty`, `READ-denied`, `READ-outage`, `READ-delegation` | runs | Local Delta contract with injected policy/delegation port (`STORE_UNAVAILABLE`, `DELEGATION_UNSUPPORTED`); Unity Catalog end-user delegation separately |
 | US-003-AC9 | `READ-policy-lookup`, `READ-policy-list`, `READ-policy-traverse`, `READ-policy-count`, `READ-policy-property`, `READ-cursor-policy` | not built | Missing row/property policy enforcement and native cursor-policy read boundary |
 | US-003-AC10 | `READ-changes`, `READ-expired` | runs | Local Delta contract (`read_changes` + per-feed `earliest_after` lower bound); actual retention periods open (PRD Q10) |
 

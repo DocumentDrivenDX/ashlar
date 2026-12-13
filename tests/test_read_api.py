@@ -9,12 +9,15 @@ from ashlar.native import SQLResult
 from ashlar.pins import PinVector
 from ashlar.publication import Descriptor, ResolutionError, Snapshot
 from ashlar.read_api import (
+    DelegationUnsupportedError,
     InjectedReadPolicy,
     ReadContext,
     RelatedCountSpec,
+    StoreUnavailableError,
     execute_read,
     read_count,
     read_list,
+    read_lookup,
 )
 
 OBJECT_TABLE = 'cat.sch.object_current'
@@ -482,6 +485,201 @@ class ReadListAndCountUnitTests(unittest.TestCase):
                 executor, backend, pins, _vector(), _policy(),
                 publication_id='native-graph-1', object_table=OBJECT_TABLE,
                 source=SOURCE, type_id=1, equals={}, work_limit=0, context=_ctx(),
+                supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            )
+
+
+class ReadProgressOutageDelegationUnitTests(unittest.TestCase):
+    """Groups 2 & 3 (US-003-AC7, US-003-AC8): progress readiness, outage, delegation."""
+
+    def _a1_lookup_row(self):
+        return {
+            'source_system': SOURCE,
+            'type_id': '1',
+            'id': '1',
+            'entity_version': '1',
+            'props_json': '{"23":"alpha"}',
+            'retained_json': '{}',
+            'lookup_hash': _sha_hash(SOURCE, 'type_id', 1, 1),
+        }
+
+    def test_progress_behind_returns_immediately_without_waiting(self):
+        pins = _Pins()
+        backend = _Backend()
+        executor = _Executor(pins, lookup_rows=[self._a1_lookup_row()])
+
+        # Even with wait_ms=30000, per 2026-12-12 owner decision, no waiting occurs.
+        res = read_lookup(
+            executor, backend, pins, _vector(), _policy(),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1,
+            wait_ms=30000,
+            minimum_progress={'native-feed': {'epoch': 'epoch-1', 'position': '3'}},
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res.status, res.code, res.complete, res.rows, res.publication_id),
+                         ('not_ready', 'PROGRESS_BEHIND', False, (), 'native-graph-1'))
+        self.assertEqual(_plain(res.source_progress), {'native-feed': {'epoch': 'epoch-1', 'position': '2'}})
+        self.assertEqual(executor.calls, [])
+
+    def test_progress_satisfied_and_incomparable(self):
+        pins = _Pins()
+        backend = _Backend()
+        executor = _Executor(pins, lookup_rows=[self._a1_lookup_row()])
+
+        ok = read_lookup(
+            executor, backend, pins, _vector(), _policy(),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1,
+            minimum_progress={'native-feed': {'epoch': 'epoch-1', 'position': '2'}},
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((ok.status, ok.code, ok.complete), ('ok', None, True))
+        self.assertEqual(_plain(ok.rows), [{
+            'source_system': SOURCE, 'type_id': 1, 'id': 1, 'entity_version': 1,
+            'props_json': '{"23":"alpha"}', 'retained_json': '{}',
+        }])
+
+        # Unknown feed -> PROGRESS_INCOMPARABLE.
+        unknown = read_lookup(
+            executor, backend, pins, _vector(), _policy(),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1,
+            minimum_progress={'other-feed': {'epoch': 'epoch-1', 'position': '1'}},
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((unknown.status, unknown.code, unknown.complete, unknown.rows),
+                         ('recovery_required', 'PROGRESS_INCOMPARABLE', False, ()))
+
+        # Mismatched epoch -> PROGRESS_INCOMPARABLE.
+        wrong_epoch = read_lookup(
+            executor, backend, pins, _vector(), _policy(),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1,
+            minimum_progress={'native-feed': {'epoch': 'epoch-2', 'position': '1'}},
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((wrong_epoch.status, wrong_epoch.code, wrong_epoch.complete, wrong_epoch.rows),
+                         ('recovery_required', 'PROGRESS_INCOMPARABLE', False, ()))
+
+        # Cursor-only publication progress without numeric position -> PROGRESS_INCOMPARABLE.
+        cursor_backend = _Backend(source_progress={'native-feed': {'epoch': 'epoch-1', 'cursor': '1775'}})
+        incomparable = read_lookup(
+            executor, cursor_backend, pins, _vector(), _policy(),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1,
+            minimum_progress={'native-feed': {'epoch': 'epoch-1', 'position': '1'}},
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((incomparable.status, incomparable.code, incomparable.complete),
+                         ('recovery_required', 'PROGRESS_INCOMPARABLE', False))
+
+    def test_authorization_precedes_progress_disclosure_and_store_outage(self):
+        pins = _Pins()
+        backend = _Backend()
+        backend.descriptor_error = StoreUnavailableError('Delta metastore unreachable')
+        executor = _Executor(pins)
+
+        # Denied operation never discloses progress or calls backend/executor.
+        denied = read_lookup(
+            executor, backend, pins, _vector(), _policy(operation_allowed=False),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1,
+            minimum_progress={'native-feed': {'epoch': 'epoch-1', 'position': '3'}},
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((denied.status, denied.code, denied.complete, denied.rows, denied.publication_id),
+                         ('denied', 'NOT_PERMITTED', False, (), None))
+        self.assertEqual(_plain(denied.source_progress), {})
+        self.assertEqual(backend.auth_calls, 0)
+        self.assertEqual(executor.calls, [])
+
+        # Host-level backend.authorize PermissionError also refuses before progress disclosure.
+        host_denied = read_lookup(
+            executor, backend, pins, _vector(), _policy(),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1,
+            minimum_progress={'native-feed': {'epoch': 'epoch-1', 'position': '3'}},
+            context=_ctx(custody='unauthorized'),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((host_denied.status, host_denied.code, host_denied.complete, host_denied.publication_id),
+                         ('denied', 'NOT_PERMITTED', False, None))
+        self.assertEqual(_plain(host_denied.source_progress), {})
+
+    def test_store_outage_classifies_unavailable_without_masking_resolution_errors(self):
+        pins = _Pins()
+        # Outage during descriptor fetch -> unavailable/STORE_UNAVAILABLE, no publication_id.
+        backend_down = _Backend()
+        backend_down.descriptor_error = StoreUnavailableError('Manifest store unreachable')
+        executor = _Executor(pins)
+        res_desc = read_lookup(
+            executor, backend_down, pins, _vector(), _policy(),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_desc.status, res_desc.code, res_desc.complete, res_desc.rows, res_desc.publication_id),
+                         ('unavailable', 'STORE_UNAVAILABLE', False, (), None))
+        self.assertEqual(_plain(res_desc.source_progress), {})
+
+        # Outage during SQL query execution -> unavailable/STORE_UNAVAILABLE.
+        backend_ok = _Backend()
+        exec_down = _Executor(pins, query_error=StoreUnavailableError('SQL warehouse offline'))
+        res_query = read_lookup(
+            exec_down, backend_ok, pins, _vector(), _policy(),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_query.status, res_query.code, res_query.complete, res_query.publication_id),
+                         ('unavailable', 'STORE_UNAVAILABLE', False, None))
+
+        # Integrity error (replaced table UUID) is NOT masked as STORE_UNAVAILABLE.
+        exec_replaced = _Executor(pins, lookup_rows=[self._a1_lookup_row()])
+        exec_replaced.replace_uuid_on_call = 1
+        with self.assertRaisesRegex(ResolutionError, 'replaced'):
+            read_lookup(
+                exec_replaced, backend_ok, pins, _vector(), _policy(),
+                publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+                source=SOURCE, type_id=1, entity_id=1, context=_ctx(),
+                supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            )
+
+    def test_delegation_unsupported_refuses_without_store_access_or_fallback(self):
+        pins = _Pins()
+        backend = _Backend()
+        executor = _Executor(pins, lookup_rows=[self._a1_lookup_row()])
+        res = read_lookup(
+            executor, backend, pins, _vector(), _policy(delegation_supported=False),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res.status, res.code, res.complete, res.rows, res.publication_id),
+                         ('unsupported', 'DELEGATION_UNSUPPORTED', False, (), None))
+        self.assertEqual(_plain(res.source_progress), {})
+        self.assertEqual(backend.auth_calls, 0)
+        self.assertEqual(executor.calls, [])
+
+        # Invalid wait_ms outside 0..30000 refuses as ResolutionError.
+        with self.assertRaises(ResolutionError):
+            read_lookup(
+                executor, backend, pins, _vector(), _policy(),
+                publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+                source=SOURCE, type_id=1, entity_id=1, wait_ms=30001, context=_ctx(),
                 supported_profiles=['ashlar-delta/0.3'],
                 supported_revisions={SOURCE: ['fixture-schema-1']},
             )

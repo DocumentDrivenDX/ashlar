@@ -2055,3 +2055,115 @@ def test_native_list_count_and_work_cap(native, tmp_path):
             supported_revisions=supported_revisions,
         )
         assert _plain(pinned_pub1_count.rows) == read_cases['READ-count']['expected']['rows']
+
+
+def test_native_progress_outage_and_delegation(native, tmp_path):
+    """READ-behind, READ-satisfied, READ-outage, READ-delegation on real local Delta."""
+    spark = native['spark']
+    corpus = load_corpus()
+    read_cases = {c['id']: c for c in corpus['readCases']}
+
+    class _OutageExecutor:
+        def __init__(self, inner, *, available=True):
+            self.inner = inner
+            self.available = available
+            self.calls = 0
+
+        def query(self, sql, parameters):
+            self.calls += 1
+            if not self.available:
+                raise StoreUnavailableError('Simulated local Delta store outage')
+            return self.inner.query(sql, parameters)
+
+    with _graph_installation(spark, tmp_path, 'native_progress_outage_conformance', corpus) as env:
+        pub_id = env['pub_id']
+        owner, executor, backend = env['owner'], env['executor'], env['backend']
+        tables, store = env['tables'], env['store']
+        supported_revisions = env['supported_revisions']
+
+        # 1. READ-behind and READ-satisfied directly from consumer-conformance.json.
+        for case_id in ('READ-behind', 'READ-satisfied'):
+            case = read_cases[case_id]
+            assert case['publication'] == 'graph'
+            req = case['request']
+            policy = _policy_from_setup(owner, case.get('setup', {}))
+            result = execute_read(
+                executor, backend, owner, owner.vector(pub_id), policy,
+                publication_id=pub_id,
+                tables=tables,
+                operation=req['operation'],
+                args=req['args'],
+                limit=req['limit'],
+                work_limit=req['workLimit'],
+                wait_ms=req['waitMs'],
+                minimum_progress=req['minimumProgress'],
+                context=_read_context_from_request(req, owner.context),
+                supported_profiles=[corpus['tableProfile']],
+                supported_revisions=supported_revisions,
+            )
+            _assert_read_case_result(result, case['expected'], case_id)
+
+        # Publish a catch-up publication at position '3' and confirm the READ-behind
+        # request succeeds when retried against the caught-up publication.
+        catchup_pub_id = 'native-graph-pos-3'
+        catchup_row = dict(
+            owner.rows[pub_id],
+            publication_id=catchup_pub_id,
+            source_progress_json=json.dumps({'native-feed': {'epoch': 'epoch-1', 'position': '3'}}),
+        )
+        owner.rows[catchup_pub_id] = catchup_row
+        assert store.commit(catchup_row, context=owner.context) == catchup_row
+
+        behind_req = read_cases['READ-behind']['request']
+        caught_up = execute_read(
+            executor, backend, owner, owner.vector(catchup_pub_id), _policy_from_setup(owner, {}),
+            publication_id=catchup_pub_id, tables=tables,
+            operation=behind_req['operation'], args=behind_req['args'],
+            limit=behind_req['limit'], work_limit=behind_req['workLimit'],
+            wait_ms=behind_req['waitMs'], minimum_progress=behind_req['minimumProgress'],
+            context=_read_context_from_request(behind_req, owner.context),
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert caught_up.status == 'ok' and caught_up.complete is True
+        assert _plain(caught_up.rows) == read_cases['READ-satisfied']['expected']['rows']
+        assert _plain(caught_up.source_progress) == {'native-feed': {'epoch': 'epoch-1', 'position': '3'}}
+
+        # 2. READ-outage directly from consumer-conformance.json.
+        outage_case = read_cases['READ-outage']
+        assert outage_case['setup']['storeAvailable'] is False
+        outage_req = outage_case['request']
+        outage_exec = _OutageExecutor(executor, available=False)
+        outage_backend = NativeBackend(
+            outage_exec, owner, backend.manifest_table, backend.manifest_uuid, backend.schemas,
+        )
+        outage_res = execute_read(
+            outage_exec, outage_backend, owner, owner.vector(pub_id), _policy_from_setup(owner, {}),
+            publication_id=pub_id, tables=tables,
+            operation=outage_req['operation'], args=outage_req['args'],
+            limit=outage_req['limit'], work_limit=outage_req['workLimit'],
+            wait_ms=outage_req['waitMs'], minimum_progress=outage_req['minimumProgress'],
+            context=_read_context_from_request(outage_req, owner.context),
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        _assert_read_case_result(outage_res, outage_case['expected'], 'READ-outage')
+
+        # 3. READ-delegation directly from consumer-conformance.json (zero SQL executed).
+        deleg_case = read_cases['READ-delegation']
+        assert deleg_case['setup']['delegationSupported'] is False
+        deleg_req = deleg_case['request']
+        calls_before = len(executor.calls)
+        deleg_res = execute_read(
+            executor, backend, owner, owner.vector(pub_id),
+            _policy_from_setup(owner, deleg_case['setup']),
+            publication_id=pub_id, tables=tables,
+            operation=deleg_req['operation'], args=deleg_req['args'],
+            limit=deleg_req['limit'], work_limit=deleg_req['workLimit'],
+            wait_ms=deleg_req['waitMs'], minimum_progress=deleg_req['minimumProgress'],
+            context=_read_context_from_request(deleg_req, owner.context),
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        _assert_read_case_result(deleg_res, deleg_case['expected'], 'READ-delegation')
+        assert len(executor.calls) == calls_before

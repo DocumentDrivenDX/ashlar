@@ -2035,8 +2035,8 @@
         "US-003-AC7",
         "QUERY-07"
       ],
-      "status": "not built",
-      "missingFeature": "No minimumProgress/waitMs readiness check or not_ready/PROGRESS_BEHIND outcome in read_singleton or resolve_publication.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_progress_outage_and_delegation",
       "publication": "graph",
       "request": {
         "operation": "lookup",
@@ -2082,8 +2082,8 @@
         "US-003-AC7",
         "QUERY-07"
       ],
-      "status": "not built",
-      "missingFeature": "No minimumProgress readiness verification API on read_singleton or resolve_publication.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_progress_outage_and_delegation",
       "publication": "graph",
       "request": {
         "operation": "lookup",
@@ -2220,8 +2220,8 @@
         "US-003-AC8",
         "QUERY-08"
       ],
-      "status": "not built",
-      "missingFeature": "No read-boundary outage classification mapping store/executor unavailability to unavailable/STORE_UNAVAILABLE separately from resolution or policy errors.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_progress_outage_and_delegation",
       "publication": "graph",
       "setup": {
         "storeAvailable": false
@@ -2259,8 +2259,8 @@
         "US-003-AC8",
         "QUERY-08"
       ],
-      "status": "not built",
-      "missingFeature": "No end-user delegation detection or unsupported/DELEGATION_UNSUPPORTED refusal boundary (Unity Catalog end-user delegation is experimental/unbuilt).",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_progress_outage_and_delegation",
       "publication": "graph",
       "setup": {
         "delegationSupported": false
