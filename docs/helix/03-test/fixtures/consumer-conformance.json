@@ -860,8 +860,8 @@
         "US-004-AC3",
         "PUB-03"
       ],
-      "status": "not built",
-      "missingFeature": "No bulk snapshot bootstrap or reconciliation API exists yet (CONTRACT-003 / PRD Q10); current publishers accept only contiguous feed batches against an initialized installation.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_history_changes_and_stale_bootstrap",
       "initialPublication": "history",
       "actions": [
         {
@@ -2608,8 +2608,8 @@
         "US-004-AC6",
         "PUB-08"
       ],
-      "status": "not built",
-      "missingFeature": "No historical entity-version point-read API (read_history) over whole_source_history.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_history_changes_and_stale_bootstrap",
       "publication": "history",
       "request": {
         "operation": "history",
@@ -2671,8 +2671,8 @@
         "PUB-08",
         "QUERY-06"
       ],
-      "status": "not built",
-      "missingFeature": "No changes-since read API (read_changes) scanning bounded logical history strictly after a feed position through a pinned publication.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_history_changes_and_stale_bootstrap",
       "publication": "history",
       "request": {
         "operation": "changes",
@@ -2747,8 +2747,8 @@
         "US-004-AC6",
         "PUB-08"
       ],
-      "status": "not built",
-      "missingFeature": "No changes-since read API or retained-history lower-bound check returning recovery_required/HISTORY_EXPIRED.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_history_changes_and_stale_bootstrap",
       "publication": "history",
       "setup": {
         "earliestAfter": "1"

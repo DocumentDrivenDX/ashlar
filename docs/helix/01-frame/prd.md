@@ -267,7 +267,7 @@ from selecting a hot database. Retention and audit duration remain open.
 | --- | --- | --- | --- |
 | Q1 | Which UMF commit/core/extension subset is consumed? | Ashlar technical lead with UMF maintainer | Exact graph profile |
 | Q2 | What scopes node identity, reconciles source keys, and identifies parallel edges? | Ontology/data owner | Schema contract and deduplication |
-| Q3 | Current state versus historical values/edges; deletes, late events, retention, and snapshot visibility? | Data owner/platform lead | Publication and evolution contract |
+| Q3 | Current state versus historical values/edges; deletes, late events, retention, and snapshot visibility? (2026-12-12 owner decision: deleted IDs stay banned from reuse in this version; history and changes reads use the reader's current permissions with no historical access rules. Late events, actual retention periods, and snapshot visibility remain open.) | Data owner/platform lead | Publication and evolution contract |
 | Q4 | Which cloud, compute/runtime, catalog and Delta feature profile? | Databricks platform owner | Executable compatibility evidence |
 | Q5 | Which query workload, node/edge distribution, change rate, latency and cost budget? | Pilot analytics owner | Physical layout and performance acceptance |
 | Q6 | Which real-data access rules, residency, retention, and provenance requirements? | Data governance owner | Production data adoption |
@@ -279,13 +279,28 @@ from selecting a hot database. Retention and audit duration remain open.
 | ID | Question | Decision owner | Blocks |
 | --- | --- | --- | --- |
 | Q9 | Feed ordering, transaction boundaries, version scope, conflict policy and resumable cursor guarantees? | Producer and Ashlar leads | Publication Contract |
-| Q10 | History window, tombstone lifetime and bootstrap reconciliation after feed expiry? | Data owner | History and recovery design |
+| Q10 | Actual history retention periods? (2026-12-12 owner decision: delete markers are kept without expiry; each feed records its earliest readable point; a bulk reload older than what the feed still holds is refused with recovery required unless a new epoch is declared. Actual retention periods are not decided.) | Data owner | History and recovery design |
 | Q11 | Which bounded lists/counts, authorization disclosure policy and minimum-position wait policy? | Pilot consumer and governance owners | Consumer read Contract |
 
-Q2 retains identity scope and parallel-edge decisions; Q3 retains history and
-publication decisions. Consumer proposals inform those questions without closing
-them. Each deployment must resolve Q1 through a pinned supported UMF profile; an
-unavailable source/engine must not block independent model/query work.
+### Owner decisions recorded (2026-12-12)
+
+1. **Deleted identity reuse and historical read permissions (Q3):** A deleted ID
+   stays banned from reuse in this version (`ashlar-publication/0.1` /
+   `ashlar-whole-entity/0.1`). History and changes reads use the reader's
+   current permissions (no historical access rules).
+2. **Delete markers, feed readable lower bound and bulk reload (Q10):** Delete
+   markers (tombstones) are kept without expiry. Each feed records its earliest
+   readable point. A bulk reload older than what the feed still holds is refused
+   (`RECOVERY_REQUIRED`) unless a new epoch is declared. Actual retention
+   periods remain undecided.
+
+Lists, counts, work limits, waiting, hidden rows, and cursors remain open
+(Q9/Q11) and are not decided here. Q2 retains identity scope and parallel-edge
+decisions; Q3 retains late events, actual retention periods, and snapshot
+visibility; Q10 retains actual retention periods. Consumer proposals inform
+open questions without closing them. Each deployment must resolve Q1 through a
+pinned supported UMF profile; an unavailable source/engine must not block
+independent model/query work.
 
 ## Success Criteria
 
