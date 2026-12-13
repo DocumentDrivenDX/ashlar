@@ -2167,3 +2167,113 @@ def test_native_progress_outage_and_delegation(native, tmp_path):
         )
         _assert_read_case_result(deleg_res, deleg_case['expected'], 'READ-delegation')
         assert len(executor.calls) == calls_before
+
+
+def test_native_policy_and_cursor_invalidation(native, tmp_path):
+    """READ-policy-* and READ-cursor-policy on real local Delta via injected ReadPolicy port.
+
+    Exercises local injected row/property/cursor policy enforcement only; claims no
+    Databricks Unity Catalog security or end-user delegation.
+    """
+    spark = native['spark']
+    corpus = load_corpus()
+    read_cases = {c['id']: c for c in corpus['readCases']}
+
+    with _graph_installation(spark, tmp_path, 'native_policy_conformance', corpus) as env:
+        pub_id = env['pub_id']
+        owner, executor, backend = env['owner'], env['executor'], env['backend']
+        tables = env['tables']
+        supported_revisions = env['supported_revisions']
+
+        policy_case_ids = (
+            'READ-policy-lookup',
+            'READ-policy-list',
+            'READ-policy-traverse',
+            'READ-policy-count',
+            'READ-policy-property',
+            'READ-cursor-policy',
+        )
+        for case_id in policy_case_ids:
+            case = read_cases[case_id]
+            assert case['publication'] == 'graph'
+            req = case['request']
+            policy = _policy_from_setup(owner, case.get('setup', {}), cursor_secret=b'local-delta-policy-key')
+            calls_before = len(executor.calls)
+            result = execute_read(
+                executor, backend, owner, owner.vector(pub_id), policy,
+                publication_id=pub_id,
+                tables=tables,
+                operation=req['operation'],
+                args=req['args'],
+                limit=req['limit'],
+                work_limit=req['workLimit'],
+                wait_ms=req['waitMs'],
+                minimum_progress=req['minimumProgress'],
+                cursor=req.get('cursor'),
+                context=_read_context_from_request(req, owner.context),
+                supported_profiles=[corpus['tableProfile']],
+                supported_revisions=supported_revisions,
+            )
+            _assert_read_case_result(result, case['expected'], case_id)
+            if case_id == 'READ-policy-property':
+                assert len(executor.calls) == calls_before
+
+        # End-to-end cursor invalidation on real Delta: mint a real page-1 cursor under
+        # old-policy, prove page 2 succeeds under old-policy, then prove policy change
+        # to policy1 invalidates the cursor with CURSOR_INVALID.
+        cont_policy = _policy_from_setup(owner, {'continuationSupported': True}, cursor_secret=b'local-delta-policy-key')
+        old_ctx = ReadContext('reader', 'old-policy', custody_context=owner.context)
+        new_ctx = ReadContext('reader', 'policy1', custody_context=owner.context)
+        list_args = {'source_system': 'whole-fixture', 'type_id': 1, 'equals': {}}
+        page1 = execute_read(
+            executor, backend, owner, owner.vector(pub_id), cont_policy,
+            publication_id=pub_id, tables=tables, operation='list', args=list_args,
+            limit=1, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=old_ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert page1.status == 'incomplete' and page1.code == 'RESULT_LIMIT' and page1.cursor is not None
+
+        page2_same = execute_read(
+            executor, backend, owner, owner.vector(pub_id), cont_policy,
+            publication_id=pub_id, tables=tables, operation='list', args=list_args,
+            limit=1, work_limit=1000, wait_ms=0, minimum_progress={},
+            cursor=page1.cursor, context=old_ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert page2_same.status == 'ok' and page2_same.complete is True
+        assert [r['id'] for r in page2_same.rows] == [3]
+
+        page2_changed = execute_read(
+            executor, backend, owner, owner.vector(pub_id), cont_policy,
+            publication_id=pub_id, tables=tables, operation='list', args=list_args,
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            cursor=page1.cursor, context=new_ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        _assert_read_case_result(page2_changed, read_cases['READ-cursor-policy']['expected'], 'real-cursor-policy')
+
+        # Hidden intermediate node B1 (2, 1) excludes all 2-hop paths and related-count
+        # pairs touching B1 on real Delta.
+        hide_b1 = _policy_from_setup(owner, {
+            'hiddenIdentities': [{'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 2, 'id': 1}],
+        })
+        trav_hidden_b1 = execute_read(
+            executor, backend, owner, owner.vector(pub_id), hide_b1,
+            publication_id=pub_id, tables=tables, operation='traverse',
+            args=read_cases['READ-two-hop']['request']['args'],
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=new_ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (trav_hidden_b1.status, trav_hidden_b1.complete, trav_hidden_b1.rows) == ('ok', True, ())
+
+        rel_hidden_b1 = execute_read(
+            executor, backend, owner, owner.vector(pub_id), hide_b1,
+            publication_id=pub_id, tables=tables, operation='count',
+            args=read_cases['READ-related-count']['request']['args'],
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=new_ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (rel_hidden_b1.status, rel_hidden_b1.complete, rel_hidden_b1.rows) == ('ok', True, ())

@@ -18,6 +18,7 @@ from ashlar.read_api import (
     read_count,
     read_list,
     read_lookup,
+    read_traverse_api,
 )
 
 OBJECT_TABLE = 'cat.sch.object_current'
@@ -683,6 +684,279 @@ class ReadProgressOutageDelegationUnitTests(unittest.TestCase):
                 supported_profiles=['ashlar-delta/0.3'],
                 supported_revisions={SOURCE: ['fixture-schema-1']},
             )
+
+
+class ReadPolicyAndCursorUnitTests(unittest.TestCase):
+    """Group 4 (US-003-AC9): injected policy port row/property hiding & cursor invalidation.
+
+    Exercises local injected policy enforcement only; claims no Unity Catalog security.
+    """
+
+    def test_hidden_object_and_hidden_endpoint_edge_lookup_read_ok_empty(self):
+        pins = _Pins()
+        backend = _Backend()
+        obj_row = {
+            'source_system': SOURCE, 'type_id': '1', 'id': '1', 'entity_version': '1',
+            'props_json': '{"23":"secret","24":"public"}', 'retained_json': '{}',
+            'lookup_hash': _sha_hash(SOURCE, 'type_id', 1, 1),
+        }
+        exec_obj = _Executor(pins, lookup_rows=[obj_row])
+        hidden_a1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 1}
+        res_hidden = read_lookup(
+            exec_obj, backend, pins, _vector(), _policy(hidden_identities=[hidden_a1]),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_hidden.status, res_hidden.code, res_hidden.complete, res_hidden.rows),
+                         ('ok', None, True, ()))
+
+        # Edge lookup with a hidden endpoint is excluded (reads ok/empty).
+        edge_row = {
+            'source_system': SOURCE, 'rel_type_id': '11', 'id': '1', 'entity_version': '1',
+            'source_type': '1', 'source_id': '1', 'target_type': '2', 'target_id': '1',
+            'props_json': '{}', 'retained_json': '{}',
+            'lookup_hash': _sha_hash(SOURCE, 'rel_type_id', 11, 1),
+        }
+        exec_edge = _Executor(pins, lookup_rows=[edge_row])
+        res_edge = read_lookup(
+            exec_edge, backend, pins, _vector(), _policy(hidden_identities=[hidden_a1]),
+            publication_id='native-graph-1', table=EDGE_TABLE, object_table=OBJECT_TABLE,
+            kind='edge', source=SOURCE, type_id=11, entity_id=1, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_edge.status, res_edge.code, res_edge.complete, res_edge.rows),
+                         ('ok', None, True, ()))
+
+        # Visible lookup with hidden property redacts the hidden property from props_json.
+        res_redacted = read_lookup(
+            exec_obj, backend, pins, _vector(), _policy(hidden_properties=['23']),
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_redacted.status, res_redacted.complete), ('ok', True))
+        self.assertEqual(res_redacted.rows[0]['props_json'], '{"24":"public"}')
+
+    def test_hidden_property_denied_before_sql_on_list_count_and_related_count(self):
+        pins = _Pins()
+        backend = _Backend()
+        executor = _Executor(pins)
+
+        # List equals on hidden property -> denied/NOT_PERMITTED, zero SQL.
+        res_list = read_list(
+            executor, backend, pins, _vector(), _policy(hidden_properties=['23']),
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={'23': 'alpha'}, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_list.status, res_list.code, res_list.complete, res_list.rows, res_list.publication_id),
+                         ('denied', 'NOT_PERMITTED', False, (), None))
+        self.assertEqual(_plain(res_list.source_progress), {})
+
+        # Count groupProperty on hidden property -> denied/NOT_PERMITTED, zero SQL.
+        res_count = read_count(
+            executor, backend, pins, _vector(), _policy(hidden_properties=['23']),
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, group_property='23', context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_count.status, res_count.code, res_count.complete, res_count.publication_id),
+                         ('denied', 'NOT_PERMITTED', False, None))
+
+        # Related count with hidden related.groupProperty -> denied/NOT_PERMITTED, zero SQL.
+        res_rel = read_count(
+            executor, backend, pins, _vector(), _policy(hidden_properties=['24']),
+            publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
+            source=SOURCE, type_id=1, group_property='23',
+            related=RelatedCountSpec(11, 'out', '24'), context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_rel.status, res_rel.code, res_rel.complete, res_rel.publication_id),
+                         ('denied', 'NOT_PERMITTED', False, None))
+        self.assertEqual(backend.auth_calls, 0)
+        self.assertEqual(executor.calls, [])
+
+    def test_hidden_rows_do_not_influence_count_or_trigger_type_refusal(self):
+        pins = _Pins()
+        backend = _Backend()
+        rows = [
+            # Hidden row has non-string value 999; must be filtered out before grouping.
+            {'source_system': SOURCE, 'type_id': '1', 'id': '1', 'props_json': '{"23":999}'},
+            {'source_system': SOURCE, 'type_id': '1', 'id': '3', 'props_json': '{"23":"alpha"}'},
+        ]
+        executor = _Executor(pins, count_rows=rows)
+        hidden_a1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 1}
+        res = read_count(
+            executor, backend, pins, _vector(), _policy(hidden_identities=[hidden_a1]),
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, group_property='23', context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res.status, res.complete), ('ok', True))
+        self.assertEqual(_plain(res.rows), [{'group': 'alpha', 'count': 1}])
+
+    def test_traverse_excludes_hidden_start_intermediate_terminal_and_edge(self):
+        pins = _Pins()
+        backend = _Backend()
+        start_row = {
+            'source_system': SOURCE, 'type_id': '1', 'id': '1', 'entity_version': '1',
+            'props_json': '{"23":"alpha"}', 'retained_json': '{}',
+            'lookup_hash': _sha_hash(SOURCE, 'type_id', 1, 1),
+        }
+        two_hop_rows = [
+            {
+                'e1_source_system': SOURCE, 'e1_rel_type_id': '11', 'e1_id': '1',
+                'e1_dst_type': '2', 'e1_dst_id': '1', 'n1_type_id': '2', 'n1_id': '1',
+                'e2_source_system': SOURCE, 'e2_rel_type_id': '12', 'e2_id': '3',
+                'e2_dst_type': '3', 'e2_dst_id': '1', 'n2_type_id': '3', 'n2_id': '1',
+            },
+            {
+                'e1_source_system': SOURCE, 'e1_rel_type_id': '11', 'e1_id': '2',
+                'e1_dst_type': '2', 'e1_dst_id': '1', 'n1_type_id': '2', 'n1_id': '1',
+                'e2_source_system': SOURCE, 'e2_rel_type_id': '12', 'e2_id': '4',
+                'e2_dst_type': '3', 'e2_dst_id': '2', 'n2_type_id': '3', 'n2_id': '2',
+            },
+        ]
+        steps = [{'rel_type_id': 11, 'direction': 'out'}, {'rel_type_id': 12, 'direction': 'out'}]
+
+        # Hidden start -> ok/empty without executing edge join.
+        exec_start = _Executor(pins, lookup_rows=[start_row], traverse_rows=two_hop_rows)
+        hidden_a1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 1}
+        res_start = read_traverse_api(
+            exec_start, backend, pins, _vector(), _policy(hidden_identities=[hidden_a1]),
+            publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
+            source=SOURCE, start_type_id=1, start_id=1, steps=steps, mode='nodes',
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_start.status, res_start.complete, res_start.rows), ('ok', True, ()))
+        self.assertFalse(any('e1_source_system' in sql for sql, _ in exec_start.calls))
+
+        # Hidden intermediate B1 -> all paths through B1 excluded.
+        exec_mid = _Executor(pins, lookup_rows=[start_row], traverse_rows=two_hop_rows)
+        hidden_b1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 2, 'id': 1}
+        res_mid = read_traverse_api(
+            exec_mid, backend, pins, _vector(), _policy(hidden_identities=[hidden_b1]),
+            publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
+            source=SOURCE, start_type_id=1, start_id=1, steps=steps, mode='nodes',
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_mid.status, res_mid.complete, res_mid.rows), ('ok', True, ()))
+
+        # Hidden terminal C1 -> only C2 returned.
+        exec_term = _Executor(pins, lookup_rows=[start_row], traverse_rows=two_hop_rows)
+        hidden_c1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 3, 'id': 1}
+        res_term = read_traverse_api(
+            exec_term, backend, pins, _vector(), _policy(hidden_identities=[hidden_c1]),
+            publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
+            source=SOURCE, start_type_id=1, start_id=1, steps=steps, mode='nodes',
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual(_plain(res_term.rows), [
+            {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 3, 'id': 2},
+        ])
+
+        # Hidden edge (11, 1) -> only path using (11, 2) returned in paths mode.
+        exec_edge = _Executor(pins, lookup_rows=[start_row], traverse_rows=two_hop_rows)
+        hidden_e1 = {'source_system': SOURCE, 'entity_kind': 'edge', 'type_id': 11, 'id': 1}
+        res_edge = read_traverse_api(
+            exec_edge, backend, pins, _vector(), _policy(hidden_identities=[hidden_e1]),
+            publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
+            source=SOURCE, start_type_id=1, start_id=1, steps=steps, mode='paths',
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual([[(e['type_id'], e['id']) for e in p['edges']] for p in res_edge.rows],
+                         [[(11, 2), (12, 4)]])
+
+    def test_cursor_invalidated_by_policy_principal_publication_args_and_tamper(self):
+        pins = _Pins()
+        backend = _Backend()
+        rows = [
+            {'source_system': SOURCE, 'type_id': '1', 'id': '1', 'entity_version': '1',
+             'props_json': '{"23":"alpha"}', 'retained_json': '{}'},
+            {'source_system': SOURCE, 'type_id': '1', 'id': '3', 'entity_version': '1',
+             'props_json': '{"23":"alpha"}', 'retained_json': '{}'},
+        ]
+        executor = _Executor(pins, list_rows=rows)
+        pol = _policy(continuation_supported=True, cursor_secret=b'hmac-unit-key')
+
+        page1 = read_list(
+            executor, backend, pins, _vector(), pol,
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={}, limit=1, work_limit=1000,
+            context=_ctx(principal='reader', policy_revision='old-policy'),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertIsNotNone(page1.cursor)
+
+        # Changed policy_revision -> CURSOR_INVALID.
+        res_pol = read_list(
+            executor, backend, pins, _vector(), pol,
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={}, limit=100, work_limit=1000,
+            cursor=page1.cursor, context=_ctx(principal='reader', policy_revision='policy1'),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_pol.status, res_pol.code, res_pol.complete, res_pol.rows),
+                         ('recovery_required', 'CURSOR_INVALID', False, ()))
+
+        # Changed principal -> CURSOR_INVALID.
+        res_user = read_list(
+            executor, backend, pins, _vector(), pol,
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={}, limit=100, work_limit=1000,
+            cursor=page1.cursor, context=_ctx(principal='other-reader', policy_revision='old-policy'),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_user.status, res_user.code), ('recovery_required', 'CURSOR_INVALID'))
+
+        # Changed publication_id -> CURSOR_INVALID (never silently continues on newer snapshot).
+        res_pub = read_list(
+            executor, backend, pins, _vector(pub_id='native-graph-2'), pol,
+            publication_id='native-graph-2', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={}, limit=100, work_limit=1000,
+            cursor=page1.cursor, context=_ctx(principal='reader', policy_revision='old-policy'),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_pub.status, res_pub.code), ('recovery_required', 'CURSOR_INVALID'))
+
+        # Changed equals filter -> CURSOR_INVALID.
+        res_args = read_list(
+            executor, backend, pins, _vector(), pol,
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={'23': 'alpha'}, limit=100, work_limit=1000,
+            cursor=page1.cursor, context=_ctx(principal='reader', policy_revision='old-policy'),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_args.status, res_args.code), ('recovery_required', 'CURSOR_INVALID'))
+
+        # Tampered cursor HMAC -> CURSOR_INVALID.
+        tampered = page1.cursor[:-1] + ('0' if page1.cursor[-1] != '0' else '1')
+        res_tamper = read_list(
+            executor, backend, pins, _vector(), pol,
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={}, limit=100, work_limit=1000,
+            cursor=tampered, context=_ctx(principal='reader', policy_revision='old-policy'),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_tamper.status, res_tamper.code), ('recovery_required', 'CURSOR_INVALID'))
 
 
 if __name__ == '__main__':

@@ -2298,8 +2298,8 @@
         "US-003-AC9",
         "QUERY-09"
       ],
-      "status": "not built",
-      "missingFeature": "No row-level hiding enforcement boundary for local reads (read_singleton delegates row hiding to Unity Catalog SQL row filters; authorize_row allows or raises rather than suppressing rows to authorized empty).",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_policy_and_cursor_invalidation",
       "publication": "graph",
       "setup": {
         "hiddenIdentities": [
@@ -2349,8 +2349,8 @@
         "US-003-AC9",
         "QUERY-09"
       ],
-      "status": "not built",
-      "missingFeature": "No native consumer list read with row-level policy filtering.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_policy_and_cursor_invalidation",
       "publication": "graph",
       "setup": {
         "hiddenIdentities": [
@@ -2406,8 +2406,8 @@
         "US-003-AC9",
         "QUERY-09"
       ],
-      "status": "not built",
-      "missingFeature": "No native consumer traversal read with row-level policy filtering and hidden-endpoint edge suppression.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_policy_and_cursor_invalidation",
       "publication": "graph",
       "setup": {
         "hiddenIdentities": [
@@ -2468,8 +2468,8 @@
         "US-003-AC9",
         "QUERY-09"
       ],
-      "status": "not built",
-      "missingFeature": "No native consumer grouped-count read with row-level policy filtering.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_policy_and_cursor_invalidation",
       "publication": "graph",
       "setup": {
         "hiddenIdentities": [
@@ -2521,8 +2521,8 @@
         "US-003-AC9",
         "QUERY-09"
       ],
-      "status": "not built",
-      "missingFeature": "No property-level policy admission or column-mask enforcement boundary refusing filters on hidden properties uniformly.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_policy_and_cursor_invalidation",
       "publication": "graph",
       "setup": {
         "hiddenProperties": [
@@ -2561,8 +2561,8 @@
         "US-003-AC9",
         "QUERY-09"
       ],
-      "status": "not built",
-      "missingFeature": "No native whole-entity list continuation cursor test across policy revision change (AshlarTarget.page raises StaleContinuation on PageContextRefused for Weft-compiled pages, but no native list cursor boundary or CI test exercises it yet).",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_policy_and_cursor_invalidation",
       "publication": "graph",
       "setup": {
         "cursorContext": {
