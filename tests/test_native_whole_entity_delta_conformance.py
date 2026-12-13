@@ -2176,8 +2176,9 @@ def test_native_list_count_and_work_cap(native, tmp_path):
         )
         assert _plain(pinned_pub1_count.rows) == read_cases['READ-count']['expected']['rows']
 
-        # Non-empty equals filtering (exact string and explicit null, no coercion),
-        # list WORK_LIMIT, and count RESULT_LIMIT pagination with signed cursor on real Delta.
+        # Equals is type-strict on real Delta: the string "alpha" and JSON null match,
+        # while an int and the string "null" do not. List WORK_LIMIT and count
+        # RESULT_LIMIT pagination use a signed cursor; a flipped MAC is CURSOR_INVALID.
         filtered_alpha = execute_read(
             executor, backend, owner, owner.vector(pub2_id), _policy_from_setup(owner, {}),
             publication_id=pub2_id, tables=tables, operation='list',
@@ -2199,6 +2200,26 @@ def test_native_list_count_and_work_cap(native, tmp_path):
         )
         assert (filtered_null.status, filtered_null.complete) == ('ok', True)
         assert [r['id'] for r in filtered_null.rows] == [5]
+
+        filtered_int = execute_read(
+            executor, backend, owner, owner.vector(pub2_id), _policy_from_setup(owner, {}),
+            publication_id=pub2_id, tables=tables, operation='list',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'equals': {'23': 1}},
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (filtered_int.status, filtered_int.complete, filtered_int.rows) == ('ok', True, ())
+
+        filtered_null_text = execute_read(
+            executor, backend, owner, owner.vector(pub2_id), _policy_from_setup(owner, {}),
+            publication_id=pub2_id, tables=tables, operation='list',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'equals': {'23': 'null'}},
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (filtered_null_text.status, filtered_null_text.complete, filtered_null_text.rows) == ('ok', True, ())
 
         list_work_cap = execute_read(
             executor, backend, owner, owner.vector(pub2_id), _policy_from_setup(owner, {}),
@@ -2226,6 +2247,20 @@ def test_native_list_count_and_work_cap(native, tmp_path):
         assert (count_page1.status, count_page1.code, count_page1.complete) == ('incomplete', 'RESULT_LIMIT', False)
         assert count_page1.cursor is not None
         assert _plain(count_page1.rows) == [{'missing': True, 'count': 1}, {'group': None, 'count': 1}]
+
+        body, mac = count_page1.cursor.rsplit('.', 1)
+        bad_mac = mac[:-1] + ('0' if mac[-1] != '0' else '1')
+        count_tampered = execute_read(
+            executor, backend, owner, owner.vector(pub2_id), count_pol,
+            publication_id=pub2_id, tables=tables, operation='count',
+            args={'source_system': 'whole-fixture', 'type_id': 1, 'groupProperty': '23'},
+            limit=2, work_limit=1000, wait_ms=0, minimum_progress={},
+            cursor=body + '.' + bad_mac, context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (count_tampered.status, count_tampered.code, count_tampered.complete, count_tampered.rows) == (
+            'recovery_required', 'CURSOR_INVALID', False, (),
+        )
 
         count_page2 = execute_read(
             executor, backend, owner, owner.vector(pub2_id), count_pol,
@@ -2617,7 +2652,31 @@ def test_native_policy_and_cursor_invalidation(native, tmp_path):
             )
         assert len(executor.calls) == calls_before_count_deny
 
-        # US-003-AC9: continuation cursor bound to pub_id is rejected on a newer publication.
+        # Related groupProperty is admitted on its own. Outer groupProperty 24 is
+        # visible and missing on these rows; related groupProperty 23 is hidden,
+        # so the count is denied before any SQL.
+        calls_before_related_deny = len(executor.calls)
+        related_prop_denied = execute_read(
+            executor, backend, owner, owner.vector(pub_id), hide_prop23,
+            publication_id=pub_id, tables=tables, operation='count',
+            args={
+                'source_system': 'whole-fixture',
+                'type_id': 1,
+                'groupProperty': '24',
+                'related': {'rel_type_id': 11, 'direction': 'out', 'groupProperty': '23'},
+            },
+            limit=100, work_limit=1000, wait_ms=0, minimum_progress={},
+            context=new_ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (
+            related_prop_denied.status, related_prop_denied.code,
+            related_prop_denied.complete, related_prop_denied.rows,
+        ) == ('denied', 'NOT_PERMITTED', False, ())
+        assert len(executor.calls) == calls_before_related_deny
+
+        # A continuation cursor is bound to its publication id. This second manifest
+        # keeps the same table versions and only lies about source progress.
         pub2_id = 'native-graph-cursor-pub-2'
         pub2_row = dict(
             owner.rows[pub_id],
@@ -2801,33 +2860,50 @@ def test_native_history_and_changes_policy_via_execute_read(native, tmp_path):
         assert ch.rows[0]['props_json'] == '{"24":"visible"}'
         assert ch.rows[0]['retained_json'] == '{"ok":1}'
 
-        # Expired history and changes via execute_read (including hidden identity returning
-        # HISTORY_EXPIRED uniformly when earliest_after > 0, plus changes PROGRESS_INCOMPARABLE
-        # and RESULT_LIMIT on real Delta).
+        # Floor 1 still returns the visible object at position 3. The hidden
+        # object at position 2 is also above that floor, so a broken hide would
+        # return the row instead of HISTORY_EXPIRED. Changes requested before
+        # the floor expire the same way. PROGRESS_INCOMPARABLE and RESULT_LIMIT
+        # below are unchanged.
         exp_pol = _policy_from_setup(
             owner,
             {'hiddenIdentities': [hidden_obj]},
-            earliest_after_by_feed={('native-feed', 'epoch-1'): '3'},
+            earliest_after_by_feed={('native-feed', 'epoch-1'): '1'},
         )
-        for target_id in (2, 1):
-            h_exp = execute_read(
-                executor, backend, owner, owner.vector(pub_id), exp_pol,
-                publication_id=pub_id, tables=tables, operation='history',
-                args={
-                    'identity': {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 1, 'id': target_id},
-                    'entity_version': 1,
-                },
-                context=ctx, supported_profiles=[corpus['tableProfile']],
-                supported_revisions=supported_revisions,
-            )
-            assert (h_exp.status, h_exp.code, h_exp.complete, h_exp.rows) == (
-                'recovery_required', 'HISTORY_EXPIRED', False, (),
-            )
+        h_visible_above = execute_read(
+            executor, backend, owner, owner.vector(pub_id), exp_pol,
+            publication_id=pub_id, tables=tables, operation='history',
+            args={
+                'identity': {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 1, 'id': 2},
+                'entity_version': 1,
+            },
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (h_visible_above.status, h_visible_above.code, h_visible_above.complete) == ('ok', None, True)
+        assert h_visible_above.rows[0]['delivery_id'] == 'hp-2-1'
+        assert h_visible_above.rows[0]['position'] == '3'
+        assert h_visible_above.rows[0]['props_json'] == '{"23":"secret","24":"visible"}'
+        assert h_visible_above.rows[0]['retained_json'] == '{"23":"secret-retained","ok":1}'
+
+        h_hidden_above = execute_read(
+            executor, backend, owner, owner.vector(pub_id), exp_pol,
+            publication_id=pub_id, tables=tables, operation='history',
+            args={
+                'identity': {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 1, 'id': 1},
+                'entity_version': 2,
+            },
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (h_hidden_above.status, h_hidden_above.code, h_hidden_above.complete, h_hidden_above.rows) == (
+            'recovery_required', 'HISTORY_EXPIRED', False, (),
+        )
 
         ch_exp = execute_read(
             executor, backend, owner, owner.vector(pub_id), exp_pol,
             publication_id=pub_id, tables=tables, operation='changes',
-            args={'feed': 'native-feed', 'epoch': 'epoch-1', 'after': '2'},
+            args={'feed': 'native-feed', 'epoch': 'epoch-1', 'after': '0'},
             context=ctx, supported_profiles=[corpus['tableProfile']],
             supported_revisions=supported_revisions,
         )
