@@ -31,10 +31,17 @@ from dataclasses import dataclass
 import hashlib
 import hmac
 import json
+import os
 import re
 from types import MappingProxyType
 from typing import Any, Callable, Collection, Iterable, Mapping, Optional, Protocol, Sequence, Tuple
 
+from .history_read import (
+    decode_history_row,
+    effective_earliest_after,
+    parse_history_identity,
+    validate_manifest_feed_retention,
+)
 from .native import quote_table_identifier
 from .publication import ResolutionError, resolve_publication
 
@@ -73,18 +80,15 @@ class _InvalidRequestError(ValueError):
 
 @dataclass(frozen=True)
 class ReadContext:
-    """Authenticated caller principal and caller-supplied context metadata.
+    """Authenticated caller principal and optional caller-supplied metadata.
 
     Effective policy revision is stated authoritatively by the policy port via
-    `policy.effective_policy_revision(context)`, not trusted from caller text.
+    `policy.effective_policy_revision(context)`; `policy_revision` here is
+    informational request metadata only and is never trusted for enforcement.
     """
     principal: str
-    policy_revision: str
+    policy_revision: Optional[str] = None
     custody_context: Any = None
-
-    def __post_init__(self) -> None:
-        _check_request_str(self.principal, 'Explicit read principal required')
-        _check_request_str(self.policy_revision, 'Explicit policy revision required')
 
     @property
     def backend_context(self) -> Any:
@@ -97,12 +101,6 @@ class RelatedCountSpec:
     rel_type_id: int
     direction: str
     group_property: str
-
-    def __post_init__(self) -> None:
-        _check_request_signed64(self.rel_type_id, 'Related count relationship type outside signed64 profile')
-        if type(self.direction) is not str or self.direction not in _DIRECTION_COLUMNS:
-            raise _InvalidRequestError('Related count direction must be out or in')
-        _check_request_str(self.group_property, 'Explicit related count groupProperty required')
 
 
 @dataclass(frozen=True)
@@ -206,28 +204,32 @@ class InjectedReadPolicy:
                 _parse_nonnegative_signed64_text(value, 'Invalid earliest_after value')
                 self._earliest_after[(feed, epoch)] = value
 
-        # Bind the authoritative effective revision to both the revision label
-        # and the canonical digest of the actual enforced rules so any rule
-        # change invalidates existing cursors even if caller strings do not change.
-        rules_fingerprint = hashlib.sha256(
-            json.dumps(
-                {
-                    'policy_revision': self._policy_revision,
-                    'operation_allowed': (
-                        self._operation_allowed
-                        if type(self._operation_allowed) is bool
-                        else sorted(self._operation_allowed)
-                    ),
-                    'hidden_identities': sorted(self._hidden_identities),
-                    'hidden_properties': sorted(self._hidden_properties),
-                    'earliest_after': sorted(
-                        [feed, epoch, pos] for (feed, epoch), pos in self._earliest_after.items()
-                    ),
-                },
-                sort_keys=True,
-                separators=(',', ':'),
-                ensure_ascii=False,
-            ).encode('utf-8')
+        # Key the authoritative policy fingerprint with HMAC-SHA256 using the
+        # cursor secret (or an ephemeral 32-byte key when continuation is off)
+        # so hidden identities/properties can never be probed via an unkeyed hash.
+        fingerprint_key = self._cursor_secret if self._cursor_secret is not None else os.urandom(32)
+        rules_bytes = json.dumps(
+            {
+                'policy_revision': self._policy_revision,
+                'operation_allowed': (
+                    self._operation_allowed
+                    if type(self._operation_allowed) is bool
+                    else sorted(self._operation_allowed)
+                ),
+                'hidden_identities': sorted(self._hidden_identities),
+                'hidden_properties': sorted(self._hidden_properties),
+                'earliest_after': sorted(
+                    [feed, epoch, pos] for (feed, epoch), pos in self._earliest_after.items()
+                ),
+            },
+            sort_keys=True,
+            separators=(',', ':'),
+            ensure_ascii=False,
+        ).encode('utf-8')
+        rules_fingerprint = hmac.new(
+            fingerprint_key,
+            b'ashlar-policy-rev/0.1\x00' + rules_bytes,
+            hashlib.sha256,
         ).hexdigest()
         self._effective_revision = self._policy_revision + ':' + rules_fingerprint
 
@@ -265,15 +267,19 @@ class InjectedReadPolicy:
     def feed_earliest_after(self, descriptor: Any, feed: str, epoch: str, context: Any) -> Optional[str]:
         return self._earliest_after.get((feed, epoch))
 
-    def encode_cursor(self, payload: Mapping[str, Any], context: ReadContext) -> str:
+    def encode_cursor(
+        self, body: Mapping[str, Any], binding: Mapping[str, Any], context: ReadContext
+    ) -> str:
         if self._cursor_secret is None:
             raise ResolutionError('Signed cursor encoding requires cursor_secret')
-        return _encode_cursor_payload(payload, secret=self._cursor_secret)
+        return _encode_cursor_payload(body, binding, secret=self._cursor_secret)
 
-    def decode_cursor(self, token: str, context: ReadContext) -> Optional[Mapping[str, Any]]:
+    def decode_cursor(
+        self, token: str, binding: Mapping[str, Any], context: ReadContext
+    ) -> Optional[Mapping[str, Any]]:
         if self._cursor_secret is None:
             return None
-        return _decode_cursor_payload(token, secret=self._cursor_secret)
+        return _decode_cursor_payload(token, binding, secret=self._cursor_secret)
 
 
 def _invalid_request_result() -> ReadResult:
@@ -340,6 +346,9 @@ def _parse_nonnegative_signed64_text(
 def _check_context(context: Any) -> ReadContext:
     if not isinstance(context, ReadContext):
         raise _InvalidRequestError('Explicit ReadContext required')
+    _check_request_str(context.principal, 'Explicit read principal required')
+    if context.policy_revision is not None:
+        _check_request_str(context.policy_revision, 'Explicit policy revision required')
     return context
 
 
@@ -631,16 +640,31 @@ def _request_digest(operation: str, canonical_args: Mapping[str, Any]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _encode_cursor_payload(payload: Mapping[str, Any], *, secret: bytes) -> str:
+def _encode_cursor_payload(
+    body: Mapping[str, Any], binding: Mapping[str, Any], *, secret: bytes
+) -> str:
+    """Encode an opaque cursor whose body holds only the resume offset.
+
+    All binding context (publication, principal, request digest, and effective
+    policy revision) is authenticated as HMAC associated data and never placed
+    in the plaintext base64 body.
+    """
     if type(secret) is not bytes or len(secret) < _MIN_CURSOR_SECRET_BYTES:
         raise ResolutionError('Signed cursor encoding requires a secret of at least 16 bytes')
-    body = json.dumps(payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
-    token = base64.urlsafe_b64encode(body).decode('ascii')
-    mac = hmac.new(secret, body, hashlib.sha256).hexdigest()
+    body_bytes = json.dumps(body, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+    aad_bytes = json.dumps(binding, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+    token = base64.urlsafe_b64encode(body_bytes).decode('ascii')
+    mac = hmac.new(
+        secret,
+        b'ashlar-read-cursor/0.1\x00' + aad_bytes + b'\x00' + body_bytes,
+        hashlib.sha256,
+    ).hexdigest()
     return token + '.' + mac
 
 
-def _decode_cursor_payload(token: str, *, secret: bytes) -> Optional[Mapping[str, Any]]:
+def _decode_cursor_payload(
+    token: str, binding: Mapping[str, Any], *, secret: bytes
+) -> Optional[Mapping[str, Any]]:
     if type(secret) is not bytes or len(secret) < _MIN_CURSOR_SECRET_BYTES:
         return None
     if type(token) is not str or not token or '.' not in token:
@@ -649,26 +673,65 @@ def _decode_cursor_payload(token: str, *, secret: bytes) -> Optional[Mapping[str
     if not b64_part or not _HEX64.fullmatch(mac_part):
         return None
     try:
-        body = base64.urlsafe_b64decode(b64_part.encode('ascii'))
+        body_bytes = base64.urlsafe_b64decode(b64_part.encode('ascii'))
     except Exception:
         return None
-    expected_mac = hmac.new(secret, body, hashlib.sha256).hexdigest()
+    aad_bytes = json.dumps(binding, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+    expected_mac = hmac.new(
+        secret,
+        b'ashlar-read-cursor/0.1\x00' + aad_bytes + b'\x00' + body_bytes,
+        hashlib.sha256,
+    ).hexdigest()
     if not hmac.compare_digest(expected_mac, mac_part):
         return None
     try:
-        decoded = json.loads(body.decode('utf-8'))
+        decoded = json.loads(body_bytes.decode('utf-8'))
     except Exception:
         return None
-    if not isinstance(decoded, dict):
+    if not isinstance(decoded, dict) or decoded.get('version') != _CURSOR_VERSION:
         return None
     return decoded
 
 
-def _mint_cursor(policy: Any, payload: Mapping[str, Any], context: ReadContext) -> str:
+def _cursor_binding(
+    *,
+    operation: str,
+    publication_id: str,
+    request_digest: str,
+    effective_policy_revision: str,
+    context: ReadContext,
+) -> Mapping[str, str]:
+    return {
+        'version': _CURSOR_VERSION,
+        'operation': operation,
+        'publication_id': publication_id,
+        'request_digest': request_digest,
+        'principal': context.principal,
+        'policy_revision': effective_policy_revision,
+    }
+
+
+def _mint_cursor(
+    policy: Any,
+    body: Mapping[str, Any],
+    *,
+    operation: str,
+    publication_id: str,
+    request_digest: str,
+    effective_policy_revision: str,
+    context: ReadContext,
+) -> str:
     hook = getattr(policy, 'encode_cursor', None)
     if not callable(hook):
         raise ResolutionError('Policy port must provide signed encode_cursor when continuation is supported')
-    token = hook(payload, context)
+    binding = _cursor_binding(
+        operation=operation,
+        publication_id=publication_id,
+        request_digest=request_digest,
+        effective_policy_revision=effective_policy_revision,
+        context=context,
+    )
+    token = hook(body, binding, context)
     return _check_nonempty_str(token, 'Policy encode_cursor must return non-empty string')
 
 
@@ -687,20 +750,15 @@ def _decode_and_validate_cursor(
     hook = getattr(policy, 'decode_cursor', None)
     if not callable(hook):
         return None
-    payload = hook(cursor, context)
-    if not isinstance(payload, Mapping):
-        return None
-    if payload.get('version') != _CURSOR_VERSION:
-        return None
-    if payload.get('publication_id') != publication_id:
-        return None
-    if payload.get('principal') != context.principal:
-        return None
-    if payload.get('policy_revision') != effective_policy_revision:
-        return None
-    if payload.get('operation') != operation:
-        return None
-    if payload.get('request_digest') != request_digest:
+    binding = _cursor_binding(
+        operation=operation,
+        publication_id=publication_id,
+        request_digest=request_digest,
+        effective_policy_revision=effective_policy_revision,
+        context=context,
+    )
+    payload = hook(cursor, binding, context)
+    if not isinstance(payload, Mapping) or payload.get('version') != _CURSOR_VERSION:
         return None
     return payload
 
@@ -823,170 +881,6 @@ def _parse_group_cursor_key(raw: Any) -> Optional[Tuple[int, str]]:
     if kind in (0, 1) and val != '':
         return None
     return (kind, val)
-
-
-def _validate_manifest_feed_retention(descriptor: Any) -> Mapping[str, Tuple[str, int]]:
-    report = descriptor.validation_report
-    raw = report.get('feed_retention')
-    if raw is None:
-        return {}
-    if not isinstance(raw, Mapping):
-        raise ResolutionError('Invalid manifest feed_retention structure')
-    progress = descriptor.source_progress
-    parsed = {}
-    for feed, entry in raw.items():
-        _check_nonempty_str(feed, 'Invalid feed_retention feed name')
-        if not isinstance(entry, Mapping) or set(entry) != {'epoch', 'earliest_after'}:
-            raise ResolutionError('Invalid feed_retention entry shape')
-        epoch = _check_nonempty_str(entry['epoch'], 'Invalid feed_retention epoch')
-        floor = _parse_nonnegative_signed64_text(
-            entry['earliest_after'], 'Invalid feed_retention earliest_after position'
-        )
-        if isinstance(progress, Mapping) and feed in progress:
-            prog_entry = progress[feed]
-            if not isinstance(prog_entry, Mapping) or prog_entry.get('epoch') != epoch:
-                raise ResolutionError('Manifest feed_retention epoch mismatches source_progress')
-        parsed[feed] = (epoch, floor)
-    return parsed
-
-
-def _effective_earliest_after(
-    descriptor: Any,
-    retention_map: Mapping[str, Tuple[str, int]],
-    policy: Any,
-    feed: str,
-    epoch: str,
-    context: ReadContext,
-) -> int:
-    manifest_floor = 0
-    if feed in retention_map:
-        recorded_epoch, recorded_floor = retention_map[feed]
-        if recorded_epoch != epoch:
-            raise ResolutionError('Manifest feed_retention epoch mismatch')
-        manifest_floor = recorded_floor
-    policy_floor = 0
-    hook = getattr(policy, 'feed_earliest_after', None)
-    if hook is not None:
-        if not callable(hook):
-            raise ResolutionError('Invalid policy feed_earliest_after hook')
-        override = hook(descriptor, feed, epoch, context)
-        if override is not None:
-            policy_floor = _parse_nonnegative_signed64_text(
-                override, 'Invalid policy earliest_after position'
-            )
-    return max(manifest_floor, policy_floor)
-
-
-def _extract_history_identity_and_endpoints(
-    raw_row: Mapping[str, Any]
-) -> Tuple[dict, Mapping[str, Any], Optional[Tuple[Mapping[str, Any], ...]]]:
-    """Parse change_json identity and endpoints for visibility gating before payload checks."""
-    change = _strict_json_object(raw_row.get('change_json'), 'Invalid history change_json')
-    state = change.get('state')
-    if not isinstance(state, dict):
-        raise ResolutionError('Invalid history state object')
-    key = state.get('key')
-    if not isinstance(key, dict) or set(key) != {'source', 'kind', 'type_id', 'id'}:
-        raise ResolutionError('Invalid history entity identity')
-    source = _check_nonempty_str(key['source'], 'Invalid history entity source')
-    kind = key['kind']
-    if type(kind) is not str or kind not in ('object', 'edge'):
-        raise ResolutionError('Invalid history entity kind')
-    type_id = _check_signed64(key['type_id'], 'Invalid history entity type_id')
-    entity_id = _check_signed64(key['id'], 'Invalid history entity id')
-    ident = _identity_record(source, kind, type_id, entity_id)
-
-    raw_endpoints = state.get('endpoints')
-    if kind == 'object':
-        if raw_endpoints is not None:
-            raise ResolutionError('Object history entry cannot carry endpoints')
-        endpoints = None
-    else:
-        if not isinstance(raw_endpoints, list) or len(raw_endpoints) != 2:
-            raise ResolutionError('Edge history entry requires two endpoints')
-        parsed_eps = []
-        for ep in raw_endpoints:
-            if not isinstance(ep, dict) or set(ep) != {'source', 'kind', 'type_id', 'id'}:
-                raise ResolutionError('Invalid edge history endpoint')
-            if ep['source'] != source or ep['kind'] != 'object':
-                raise ResolutionError('Invalid edge history endpoint authority')
-            ep_type = _check_signed64(ep['type_id'], 'Invalid edge history endpoint type_id')
-            ep_id = _check_signed64(ep['id'], 'Invalid edge history endpoint id')
-            parsed_eps.append(_identity_record(source, 'object', ep_type, ep_id))
-        endpoints = tuple(parsed_eps)
-    return change, ident, endpoints
-
-
-def _finish_visible_history_row(
-    raw_row: Mapping[str, Any],
-    change: dict,
-    ident: Mapping[str, Any],
-    endpoints: Optional[Tuple[Mapping[str, Any], ...]],
-    *,
-    require_position: bool,
-    policy: ReadPolicy,
-    context: ReadContext,
-) -> Mapping[str, Any]:
-    """Validate full history carrier and redact hidden properties on a visible entry."""
-    row = dict(raw_row)
-    feed = _check_nonempty_str(row.get('feed'), 'Invalid history row feed')
-    epoch = _check_nonempty_str(row.get('epoch'), 'Invalid history row epoch')
-    delivery_id = _check_nonempty_str(row.get('delivery_id'), 'Invalid history row delivery_id')
-    digest = row.get('digest')
-    if type(digest) is not str or not _HEX64.fullmatch(digest):
-        raise ResolutionError('Invalid history row digest')
-    raw_base64 = row.get('raw_base64')
-    if type(raw_base64) is not str or not raw_base64:
-        raise ResolutionError('Invalid history row raw_base64')
-    try:
-        raw_bytes = base64.b64decode(raw_base64, validate=True)
-    except Exception as exc:
-        raise ResolutionError('Invalid history row base64 payload') from exc
-    if hashlib.sha256(raw_bytes).hexdigest() != digest:
-        raise ResolutionError('History raw payload digest mismatch')
-
-    if (change.get('feed') != feed
-            or change.get('epoch') != epoch
-            or change.get('delivery_id') != delivery_id
-            or change.get('raw_digest') != digest):
-        raise ResolutionError('History change_json custody mismatch')
-    operation = change.get('operation')
-    if type(operation) is not str or operation not in ('create', 'replace', 'delete'):
-        raise ResolutionError('Invalid history operation')
-
-    position = change.get('position')
-    if position is None:
-        if require_position:
-            raise ResolutionError('History entry missing canonical feed position')
-    else:
-        _parse_nonnegative_signed64_text(position, 'Invalid history feed position')
-
-    state = change['state']
-    version = state.get('version')
-    if type(version) is not int or not 0 <= version <= _SIGNED64_MAX:
-        raise ResolutionError('Invalid history entity version')
-    schema_revision = _check_nonempty_str(state.get('schema_revision'), 'Invalid history schema_revision')
-    props_json = state.get('props_json')
-    retained_json = state.get('retained_json')
-    props_dict = _strict_json_object(props_json, 'Invalid history props_json')
-    retained_dict = _strict_json_object(retained_json, 'Invalid history retained_json')
-
-    redacted_props = _redact_json_object(props_json, props_dict, policy, context)
-    redacted_retained = _redact_json_object(retained_json, retained_dict, policy, context)
-
-    return MappingProxyType({
-        'feed': feed,
-        'epoch': epoch,
-        'position': position,
-        'delivery_id': delivery_id,
-        'operation': operation,
-        'identity': ident,
-        'entity_version': version,
-        'schema_revision': schema_revision,
-        'props_json': redacted_props,
-        'retained_json': redacted_retained,
-        'endpoints': endpoints,
-    })
 
 
 def read_lookup(
@@ -1456,14 +1350,13 @@ def read_list(
                                     policy,
                                     {
                                         'version': _CURSOR_VERSION,
-                                        'operation': 'list',
-                                        'publication_id': publication_id,
-                                        'request_digest': req_digest,
-                                        'principal': ctx.principal,
-                                        'policy_revision': effective_rev,
                                         'after_id': page_rows[-1]['id'],
                                     },
-                                    ctx,
+                                    operation='list',
+                                    publication_id=publication_id,
+                                    request_digest=req_digest,
+                                    effective_policy_revision=effective_rev,
+                                    context=ctx,
                                 )
                             result = ReadResult(
                                 status='incomplete',
@@ -1517,14 +1410,20 @@ def _parse_related_spec(related: Any) -> Optional[RelatedCountSpec]:
     if related is None:
         return None
     if isinstance(related, RelatedCountSpec):
-        return related
-    if isinstance(related, Mapping) and set(related) == {'rel_type_id', 'direction', 'groupProperty'}:
-        return RelatedCountSpec(
-            rel_type_id=related['rel_type_id'],
-            direction=related['direction'],
-            group_property=related['groupProperty'],
+        rel_type_id, direction, group_property = (
+            related.rel_type_id, related.direction, related.group_property
         )
-    raise _InvalidRequestError('Related count requires exact rel_type_id, direction and groupProperty')
+    elif isinstance(related, Mapping) and set(related) == {'rel_type_id', 'direction', 'groupProperty'}:
+        rel_type_id, direction, group_property = (
+            related['rel_type_id'], related['direction'], related['groupProperty']
+        )
+    else:
+        raise _InvalidRequestError('Related count requires exact rel_type_id, direction and groupProperty')
+    _check_request_signed64(rel_type_id, 'Related count relationship type outside signed64 profile')
+    if type(direction) is not str or direction not in _DIRECTION_COLUMNS:
+        raise _InvalidRequestError('Related count direction must be out or in')
+    _check_request_str(group_property, 'Explicit related count groupProperty required')
+    return RelatedCountSpec(rel_type_id=rel_type_id, direction=direction, group_property=group_property)
 
 
 def read_count(
@@ -1832,14 +1731,13 @@ def read_count(
                                     policy,
                                     {
                                         'version': _CURSOR_VERSION,
-                                        'operation': 'count',
-                                        'publication_id': publication_id,
-                                        'request_digest': req_digest,
-                                        'principal': ctx.principal,
-                                        'policy_revision': effective_rev,
                                         'after_group': [last_key[0], last_key[1]],
                                     },
-                                    ctx,
+                                    operation='count',
+                                    publication_id=publication_id,
+                                    request_digest=req_digest,
+                                    effective_policy_revision=effective_rev,
+                                    context=ctx,
                                 )
                             result = ReadResult(
                                 status='incomplete',
@@ -2378,7 +2276,7 @@ def read_history_api(
                 if isinstance(progress, Mapping):
                     for feed_name, entry in progress.items():
                         if isinstance(entry, Mapping) and type(entry.get('epoch')) is str and entry['epoch']:
-                            floor = _effective_earliest_after(
+                            floor = effective_earliest_after(
                                 resolved.descriptor, retention_map, policy,
                                 feed_name, entry['epoch'], ctx,
                             )
@@ -2430,7 +2328,7 @@ def read_history_api(
                     source_progress=resolved.descriptor.source_progress,
                 )
             else:
-                retention_map = _validate_manifest_feed_retention(resolved.descriptor)
+                retention_map = validate_manifest_feed_retention(resolved.descriptor)
                 _describe_uuid(executor, history_table, resolved.snapshots[history_table].uuid, 'History')
                 target_ident = _identity_record(source, kind, type_id, entity_id)
                 if not _row_visible(policy, resolved.descriptor, history_table, target_ident, ctx):
@@ -2460,7 +2358,7 @@ def read_history_api(
                     if not raw_rows:
                         result = absent_or_hidden_result(retention_map)
                     else:
-                        change, ident, endpoints = _extract_history_identity_and_endpoints(raw_rows[0])
+                        change, ident, endpoints = parse_history_identity(raw_rows[0])
                         if (ident['source_system'] != source
                                 or ident['entity_kind'] != kind
                                 or ident['type_id'] != type_id
@@ -2474,13 +2372,17 @@ def read_history_api(
                         if not endpoints_visible:
                             result = absent_or_hidden_result(retention_map)
                         else:
-                            decoded = _finish_visible_history_row(
-                                raw_rows[0], change, ident, endpoints,
-                                require_position=False, policy=policy, context=ctx,
+                            decoded = decode_history_row(
+                                raw_rows[0],
+                                require_position=False,
+                                change=change,
+                                ident=ident,
+                                endpoints=endpoints,
+                                redact_json_fn=lambda raw, parsed: _redact_json_object(raw, parsed, policy, ctx),
                             )
                             if decoded['entity_version'] != entity_version:
                                 raise ResolutionError('Native history identity carrier mismatch')
-                            floor = _effective_earliest_after(
+                            floor = effective_earliest_after(
                                 resolved.descriptor, retention_map, policy,
                                 decoded['feed'], decoded['epoch'], ctx,
                             )
@@ -2636,7 +2538,7 @@ def read_changes_api(
                     source_progress=resolved.descriptor.source_progress,
                 )
             else:
-                retention_map = _validate_manifest_feed_retention(resolved.descriptor)
+                retention_map = validate_manifest_feed_retention(resolved.descriptor)
                 _describe_uuid(executor, history_table, resolved.snapshots[history_table].uuid, 'History')
                 progress = resolved.descriptor.source_progress
                 feed_progress = progress.get(feed) if isinstance(progress, Mapping) else None
@@ -2657,7 +2559,7 @@ def read_changes_api(
                         pub_pos_int = _parse_nonnegative_signed64_text(
                             pub_pos_raw, 'Invalid publication feed position'
                         )
-                    floor = _effective_earliest_after(
+                    floor = effective_earliest_after(
                         resolved.descriptor, retention_map, policy, feed, epoch, ctx,
                     )
                     if after_int < floor:
@@ -2684,7 +2586,7 @@ def read_changes_api(
                         visible_examined = 0
                         work_exceeded = False
                         for item in raw_rows:
-                            change, ident, endpoints = _extract_history_identity_and_endpoints(item)
+                            change, ident, endpoints = parse_history_identity(item)
                             if not _row_visible(policy, resolved.descriptor, history_table, ident, ctx):
                                 continue
                             if endpoints is not None and any(
@@ -2692,9 +2594,13 @@ def read_changes_api(
                                 for ep in endpoints
                             ):
                                 continue
-                            decoded = _finish_visible_history_row(
-                                item, change, ident, endpoints,
-                                require_position=True, policy=policy, context=ctx,
+                            decoded = decode_history_row(
+                                item,
+                                require_position=True,
+                                change=change,
+                                ident=ident,
+                                endpoints=endpoints,
+                                redact_json_fn=lambda raw, parsed: _redact_json_object(raw, parsed, policy, ctx),
                             )
                             if decoded['feed'] != feed or decoded['epoch'] != epoch:
                                 raise ResolutionError('Native changes feed/epoch mismatch')

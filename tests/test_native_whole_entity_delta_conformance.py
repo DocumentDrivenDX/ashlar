@@ -2295,3 +2295,165 @@ def test_native_policy_and_cursor_invalidation(native, tmp_path):
             supported_revisions=supported_revisions,
         )
         assert (rel_hidden_b1.status, rel_hidden_b1.complete, rel_hidden_b1.rows) == ('ok', True, ())
+
+
+def test_native_history_and_changes_policy_via_execute_read(native, tmp_path):
+    """Drive history and changes through execute_read on real Delta with hidden identities/properties."""
+    spark = native['spark']
+    corpus = load_corpus()
+    namespace = 'native_history_policy_execute_read'
+    install_root = tmp_path / namespace
+    install_root.mkdir(parents=True, exist_ok=True)
+    spark.sql('CREATE DATABASE ' + namespace).collect()
+    try:
+        columns = fixture_columns(ROOT)
+        tables = {role: 'spark_catalog.' + namespace + '.' + role for role in columns}
+        manifest = 'spark_catalog.' + namespace + '.manifest'
+        baseline = (ROOT / 'sql/ashlar-delta-v03/01-baseline.sql').read_text()
+        for role, source_name in BASELINE_TABLES:
+            qualified = manifest if role == 'manifest' else tables[role]
+            create_baseline_table(spark, qualified, baseline, source_name,
+                                  str(install_root / role), prove_refusals=False)
+        history_table = tables['whole_source_history']
+        spark.sql(
+            'CREATE TABLE ' + quote_table_identifier(history_table) + ' ('
+            + ','.join(col + ' ' + kind for col, kind in columns['whole_source_history'])
+            + ") USING DELTA LOCATION '" + str(install_root / 'whole_source_history') + "'"
+        ).collect()
+
+        owner = LocalFixtureCustody(spark, install_root, tables)
+        executor = SparkExecutor(spark)
+        manifest_uuid = spark.sql('DESCRIBE DETAIL ' + quote_table_identifier(manifest)).first().id
+        store = DeltaManifestStore(executor, owner, manifest, manifest_uuid)
+        schemas = {tables[r]: columns[r] for r in columns}
+        backend = NativeBackend(executor, owner, manifest, manifest_uuid, schemas)
+        supported_revisions = {'whole-fixture': corpus['supportedRevisions']['whole-fixture']}
+
+        def admit(change):
+            if change.feed != 'native-feed' or change.state.key.source != 'whole-fixture':
+                raise PermissionError('Source authority mismatch')
+            if change.state.schema_revision not in supported_revisions['whole-fixture']:
+                raise PermissionError('Unsupported fixture revision')
+
+        staged_events = [
+            ('1', {
+                'kind': 'event', 'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture', 'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'hp-1-1', 'entity_kind': 'object', 'type_id': '1', 'id': '1',
+                'entity_version': '1', 'operation': 'create',
+                'props_json': '{"23":"hidden-v1"}', 'retained_json': '{}',
+            }),
+            ('2', {
+                'kind': 'event', 'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture', 'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'hp-1-2', 'entity_kind': 'object', 'type_id': '1', 'id': '1',
+                'entity_version': '2', 'operation': 'replace',
+                'props_json': '{"23":"hidden-v2"}', 'retained_json': '{}',
+            }),
+            ('3', {
+                'kind': 'event', 'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture', 'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'hp-2-1', 'entity_kind': 'object', 'type_id': '1', 'id': '2',
+                'entity_version': '1', 'operation': 'create',
+                'props_json': '{"23":"secret","24":"visible"}',
+                'retained_json': '{"23":"secret-retained","ok":1}',
+            }),
+            ('4', {
+                'kind': 'event', 'source_profile': 'ashlar-whole-entity/0.1',
+                'source_system': 'whole-fixture', 'schema_revision': 'fixture-schema-1',
+                'delivery_id': 'hp-e-1', 'entity_kind': 'edge', 'type_id': '11', 'id': '1',
+                'entity_version': '1', 'operation': 'create',
+                'props_json': '{}', 'retained_json': '{}',
+                'endpoints': [{'type_id': '1', 'id': '1'}, {'type_id': '1', 'id': '2'}],
+            }),
+        ]
+        state = empty_state()
+        cursor = '0'
+        for pos, event in staged_events:
+            batch = make_batch('native-feed', 'epoch-1', 'hp-batch-' + pos, [event], cursor_before=cursor)
+            cursor = batch.cursor_after
+            state, steps = graph_sql_plan(
+                state, batch, tables, materialized_at=CLOCK,
+                schema_policy=admit, source_position=pos,
+            )
+            for step in steps:
+                spark.sql(step['statement'], args=step['parameters']).collect()
+
+        pub_id = 'native-history-policy-4'
+        row = dict(
+            publication_id=pub_id,
+            profile_version=corpus['tableProfile'],
+            table_versions_json=json.dumps(owner.heads()),
+            source_progress_json=json.dumps({'native-feed': {'epoch': 'epoch-1', 'position': '4'}}),
+            schema_revisions_json='{"whole-fixture":"fixture-schema-1"}',
+            validation_report_json=json.dumps({
+                'complete': True,
+                'feed_retention': {'native-feed': {'epoch': 'epoch-1', 'earliest_after': '0'}},
+            }),
+            recorded_at='1791478800000000',
+        )
+        owner.rows[pub_id] = row
+        assert store.commit(row, context=owner.context) == row
+
+        hidden_obj = {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 1, 'id': 1}
+        pol = _policy_from_setup(owner, {
+            'hiddenIdentities': [hidden_obj],
+            'hiddenProperties': ['23'],
+        })
+        ctx = ReadContext('reader', 'policy1', custody_context=owner.context)
+
+        # Hidden object history reads as ok/empty.
+        h_hidden = execute_read(
+            executor, backend, owner, owner.vector(pub_id), pol,
+            publication_id=pub_id, tables=tables, operation='history',
+            args={'identity': hidden_obj, 'entity_version': 1},
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (h_hidden.status, h_hidden.complete, h_hidden.rows) == ('ok', True, ())
+
+        # Edge history with hidden endpoint (1, 1) reads as ok/empty.
+        h_edge = execute_read(
+            executor, backend, owner, owner.vector(pub_id), pol,
+            publication_id=pub_id, tables=tables, operation='history',
+            args={
+                'identity': {'source_system': 'whole-fixture', 'entity_kind': 'edge', 'type_id': 11, 'id': 1},
+                'entity_version': 1,
+            },
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (h_edge.status, h_edge.complete, h_edge.rows) == ('ok', True, ())
+
+        # Visible object history redacts hidden property '23' from both props_json and retained_json.
+        h_vis = execute_read(
+            executor, backend, owner, owner.vector(pub_id), pol,
+            publication_id=pub_id, tables=tables, operation='history',
+            args={
+                'identity': {'source_system': 'whole-fixture', 'entity_kind': 'object', 'type_id': 1, 'id': 2},
+                'entity_version': 1,
+            },
+            context=ctx, supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (h_vis.status, h_vis.complete) == ('ok', True)
+        assert len(h_vis.rows) == 1
+        assert h_vis.rows[0]['props_json'] == '{"24":"visible"}'
+        assert h_vis.rows[0]['retained_json'] == '{"ok":1}'
+
+        # Changes omits hidden object and hidden-endpoint edge, counts only the 1 visible
+        # entry toward work_limit=1, and redacts props_json and retained_json.
+        ch = execute_read(
+            executor, backend, owner, owner.vector(pub_id), pol,
+            publication_id=pub_id, tables=tables, operation='changes',
+            args={'feed': 'native-feed', 'epoch': 'epoch-1', 'after': '0'},
+            limit=100, work_limit=1, context=ctx,
+            supported_profiles=[corpus['tableProfile']],
+            supported_revisions=supported_revisions,
+        )
+        assert (ch.status, ch.complete) == ('ok', True)
+        assert [r['delivery_id'] for r in ch.rows] == ['hp-2-1']
+        assert ch.rows[0]['props_json'] == '{"24":"visible"}'
+        assert ch.rows[0]['retained_json'] == '{"ok":1}'
+    finally:
+        spark.sql('DROP DATABASE IF EXISTS ' + namespace + ' CASCADE').collect()

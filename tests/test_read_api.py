@@ -579,6 +579,30 @@ class ReadListAndCountUnitTests(unittest.TestCase):
                 supported_profiles=['ashlar-delta/0.3'],
                 supported_revisions={SOURCE: ['fixture-schema-1']},
             ),
+            read_lookup(
+                executor, backend, pins, _vector(), _policy(),
+                publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+                source=SOURCE, type_id=1, entity_id=1,
+                context=ReadContext('', 'policy1'),
+                supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            ),
+            read_lookup(
+                executor, backend, pins, _vector(), _policy(),
+                publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+                source=SOURCE, type_id=1, entity_id=1,
+                context=ReadContext('reader', ''),
+                supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            ),
+            read_count(
+                executor, backend, pins, _vector(), _policy(),
+                publication_id='native-graph-1', object_table=OBJECT_TABLE,
+                edge_table=EDGE_TABLE, source=SOURCE, type_id=1, group_property='23',
+                related=RelatedCountSpec(11, 'sideways', '23'),
+                context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            ),
         ]
         for res in invalid_calls:
             self.assertEqual((res.status, res.code, res.complete, res.rows, res.publication_id),
@@ -1266,6 +1290,73 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
                 supported_revisions={SOURCE: ['fixture-schema-1']},
             )
             self.assertEqual((res.status, res.code), ('recovery_required', 'CURSOR_INVALID'), label)
+
+    def test_cursor_reveals_nothing_derived_from_hidden_rules(self):
+        pins = _Pins()
+        backend = _Backend()
+        rows = [
+            {'source_system': SOURCE, 'type_id': '1', 'id': '1', 'entity_version': '1',
+             'props_json': '{"23":"alpha"}', 'retained_json': '{}'},
+            {'source_system': SOURCE, 'type_id': '1', 'id': '3', 'entity_version': '1',
+             'props_json': '{"23":"alpha"}', 'retained_json': '{}'},
+        ]
+        executor = _Executor(pins, list_rows=rows)
+        hidden_id = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 99, 'id': 777}
+        pol_open = _policy(
+            policy_revision='policy1',
+            continuation_supported=True,
+            cursor_secret=TEST_CURSOR_SECRET,
+        )
+        pol_secret_rules = _policy(
+            policy_revision='policy1',
+            hidden_identities=[hidden_id],
+            hidden_properties=['secret_prop'],
+            continuation_supported=True,
+            cursor_secret=TEST_CURSOR_SECRET,
+        )
+        ctx = _ctx('reader', 'policy1')
+        c_open = read_list(
+            executor, backend, pins, _vector(), pol_open,
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={}, limit=1, work_limit=1000,
+            context=ctx, supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        ).cursor
+        c_secret = read_list(
+            executor, backend, pins, _vector(), pol_secret_rules,
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={}, limit=1, work_limit=1000,
+            context=ctx, supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        ).cursor
+
+        body_open, mac_open = c_open.rsplit('.', 1)
+        body_secret, mac_secret = c_secret.rsplit('.', 1)
+        # Base64 body holds only the resume offset and version — identical regardless of hidden rules.
+        self.assertEqual(body_open, body_secret)
+        self.assertNotEqual(mac_open, mac_secret)
+        decoded_body = json.loads(base64.urlsafe_b64decode(body_secret.encode('ascii')).decode('utf-8'))
+        self.assertEqual(decoded_body, {'version': 'ashlar-read-cursor/0.1', 'after_id': 1})
+
+        # Unkeyed SHA-256 of hidden rules never appears in cursor or effective_policy_revision.
+        bare_hash = hashlib.sha256(
+            json.dumps(
+                {
+                    'policy_revision': 'policy1',
+                    'operation_allowed': True,
+                    'hidden_identities': [[SOURCE, 'object', 99, 777]],
+                    'hidden_properties': ['secret_prop'],
+                    'earliest_after': [],
+                },
+                sort_keys=True,
+                separators=(',', ':'),
+                ensure_ascii=False,
+            ).encode('utf-8')
+        ).hexdigest()
+        self.assertNotIn(bare_hash, c_secret)
+        self.assertNotIn(bare_hash, pol_secret_rules.effective_policy_revision(ctx))
+        self.assertNotIn('secret_prop', c_secret)
+        self.assertNotIn('777', c_secret)
 
 
 if __name__ == '__main__':
