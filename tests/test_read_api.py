@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Fast non-Spark unit tests for ashlar.read_api (CONTRACT-002 native reads)."""
+import base64
 from contextlib import contextmanager
 import hashlib
 import json
@@ -9,13 +10,14 @@ from ashlar.native import SQLResult
 from ashlar.pins import PinVector
 from ashlar.publication import Descriptor, ResolutionError, Snapshot
 from ashlar.read_api import (
-    DelegationUnsupportedError,
     InjectedReadPolicy,
     ReadContext,
     RelatedCountSpec,
     StoreUnavailableError,
     execute_read,
+    read_changes_api,
     read_count,
+    read_history_api,
     read_list,
     read_lookup,
     read_traverse_api,
@@ -23,10 +25,17 @@ from ashlar.read_api import (
 
 OBJECT_TABLE = 'cat.sch.object_current'
 EDGE_TABLE = 'cat.sch.edge_current'
+HISTORY_TABLE = 'cat.sch.whole_source_history'
 OBJ_UUID = 'uuid-object'
 EDGE_UUID = 'uuid-edge'
+HIST_UUID = 'uuid-history'
 SOURCE = 'whole-fixture'
-TABLES = {'object_current': OBJECT_TABLE, 'edge_current': EDGE_TABLE}
+TABLES = {
+    'object_current': OBJECT_TABLE,
+    'edge_current': EDGE_TABLE,
+    'whole_source_history': HISTORY_TABLE,
+}
+TEST_CURSOR_SECRET = b'0123456789abcdef0123456789abcdef'
 
 
 def _plain(value):
@@ -42,6 +51,70 @@ def _sha_hash(source, typed_col, type_id, entity_id):
     return hashlib.sha256(
         json.dumps(identity, ensure_ascii=False, separators=(',', ':')).encode()
     ).hexdigest()
+
+
+def _history_row(
+    *,
+    feed='native-feed',
+    epoch='epoch-1',
+    position='1',
+    delivery_id='hist-1-1',
+    operation='create',
+    source=SOURCE,
+    kind='object',
+    type_id=1,
+    entity_id=1,
+    version=1,
+    schema_revision='fixture-schema-1',
+    props_json='{"23":"secret","24":"public"}',
+    retained_json='{"23":"secret-retained","keep":"ok"}',
+    endpoints=None,
+    corrupt_payload=False,
+):
+    raw_event = {
+        'kind': 'event',
+        'source_profile': 'ashlar-whole-entity/0.1',
+        'source_system': source,
+        'schema_revision': schema_revision,
+        'delivery_id': delivery_id,
+        'entity_kind': kind,
+        'type_id': str(type_id),
+        'id': str(entity_id),
+        'entity_version': str(version),
+        'operation': operation,
+        'props_json': props_json,
+        'retained_json': retained_json,
+    }
+    if kind == 'edge':
+        raw_event['endpoints'] = [
+            {'type_id': str(ep['type_id']), 'id': str(ep['id'])} for ep in endpoints
+        ]
+    raw_bytes = (json.dumps(raw_event, separators=(',', ':')) + '\n').encode('utf-8')
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    change = {
+        'feed': feed,
+        'epoch': epoch,
+        'position': position,
+        'delivery_id': delivery_id,
+        'raw_digest': digest,
+        'operation': operation,
+        'state': {
+            'key': {'source': source, 'kind': kind, 'type_id': type_id, 'id': entity_id},
+            'version': version,
+            'schema_revision': schema_revision,
+            'props_json': 'not-json' if corrupt_payload else props_json,
+            'retained_json': 'not-json' if corrupt_payload else retained_json,
+            'endpoints': endpoints,
+        },
+    }
+    return {
+        'feed': feed,
+        'epoch': epoch,
+        'delivery_id': delivery_id,
+        'digest': 'bad' if corrupt_payload else digest,
+        'change_json': json.dumps(change, separators=(',', ':')),
+        'raw_base64': '!!!' if corrupt_payload else base64.b64encode(raw_bytes).decode('ascii'),
+    }
 
 
 class _Pins:
@@ -62,18 +135,25 @@ class _Pins:
 
 class _Backend:
     def __init__(self, *, profile='ashlar-delta/0.3', obj_version=2, edge_version=3,
-                 source_progress=None):
+                 hist_version=4, source_progress=None, feed_retention=None):
         self.profile = profile
-        self.versions = {OBJECT_TABLE: obj_version, EDGE_TABLE: edge_version}
-        self.uuids = {OBJECT_TABLE: OBJ_UUID, EDGE_TABLE: EDGE_UUID}
+        self.versions = {
+            OBJECT_TABLE: obj_version,
+            EDGE_TABLE: edge_version,
+            HISTORY_TABLE: hist_version,
+        }
+        self.uuids = {
+            OBJECT_TABLE: OBJ_UUID,
+            EDGE_TABLE: EDGE_UUID,
+            HISTORY_TABLE: HIST_UUID,
+        }
         self.source_progress = (
             {'native-feed': {'epoch': 'epoch-1', 'position': '2'}}
             if source_progress is None else source_progress
         )
+        self.feed_retention = feed_retention
         self.auth_calls = 0
         self.validate_calls = 0
-        self.fail_second_validate = False
-        self.fail_second_auth = False
         self.descriptor_error = None
         self.inspect_error = None
 
@@ -81,27 +161,26 @@ class _Backend:
         self.auth_calls += 1
         if context != 'authorized':
             raise PermissionError('Denied')
-        if self.fail_second_auth and self.auth_calls > 1:
-            raise PermissionError('Authority revoked during read')
 
     def descriptors(self, publication_id):
         if self.descriptor_error is not None:
             raise self.descriptor_error
+        report = {'complete': True}
+        if self.feed_retention is not None:
+            report['feed_retention'] = self.feed_retention
         return [{
             'publication_id': publication_id,
             'profile_version': self.profile,
             'table_versions_json': json.dumps(self.versions),
             'schema_revisions_json': json.dumps({SOURCE: 'fixture-schema-1'}),
             'source_progress_json': json.dumps(self.source_progress),
-            'validation_report_json': json.dumps({'complete': True}),
+            'validation_report_json': json.dumps(report),
             'recorded_at': '1791478800000000',
         }]
 
     def validate_descriptor(self, descriptor, context):
         assert isinstance(descriptor, Descriptor)
         self.validate_calls += 1
-        if self.fail_second_validate and self.validate_calls > 1:
-            raise PermissionError('Retention window expired during read')
 
     def inspect_snapshot(self, table, version):
         if self.inspect_error is not None:
@@ -111,13 +190,14 @@ class _Backend:
 
 class _Executor:
     def __init__(self, pins, *, list_rows=(), count_rows=(), related_rows=(),
-                 lookup_rows=(), traverse_rows=(), query_error=None):
+                 lookup_rows=(), traverse_rows=(), history_rows=(), query_error=None):
         self.pins = pins
         self.list_rows = list(list_rows)
         self.count_rows = list(count_rows)
         self.related_rows = list(related_rows)
         self.lookup_rows = list(lookup_rows)
         self.traverse_rows = list(traverse_rows)
+        self.history_rows = list(history_rows)
         self.query_error = query_error
         self.calls = []
         self.replace_uuid_on_call = None
@@ -136,7 +216,11 @@ class _Executor:
                 return SQLResult([{'id': OBJ_UUID}])
             if '`edge_current`' in sql:
                 return SQLResult([{'id': EDGE_UUID}])
+            if '`whole_source_history`' in sql:
+                return SQLResult([{'id': HIST_UUID}])
             raise AssertionError('Unexpected DESCRIBE DETAIL: ' + sql)
+        if '`whole_source_history`' in sql:
+            return SQLResult(list(self.history_rows))
         if 'INNER JOIN' in sql and 't_props_json' in sql:
             return SQLResult(list(self.related_rows))
         if 'FROM `cat`.`sch`.`edge_current`' in sql and 'e1_source_system' in sql:
@@ -152,7 +236,7 @@ class _Executor:
         return SQLResult(list(self.count_rows))
 
 
-def _vector(pub_id='native-graph-1', *, obj_version=2, edge_version=3):
+def _vector(pub_id='native-graph-1', *, obj_version=2, edge_version=3, hist_version=4):
     return PinVector(
         authority='unit-test',
         scope_kind='manifest',
@@ -161,6 +245,7 @@ def _vector(pub_id='native-graph-1', *, obj_version=2, edge_version=3):
         targets={
             OBJECT_TABLE: (OBJ_UUID, obj_version),
             EDGE_TABLE: (EDGE_UUID, edge_version),
+            HISTORY_TABLE: (HIST_UUID, hist_version),
         },
     )
 
@@ -183,7 +268,7 @@ def _ctx(principal='reader', policy_revision='policy1', custody='authorized'):
 class ReadListAndCountUnitTests(unittest.TestCase):
     """Group 1 (US-003-AC6): bounded list, count, related-count, and work-cap."""
 
-    def test_list_result_limit_without_and_with_continuation(self):
+    def test_list_result_limit_without_and_with_signed_continuation(self):
         pins = _Pins()
         backend = _Backend()
         rows = [
@@ -207,17 +292,19 @@ class ReadListAndCountUnitTests(unittest.TestCase):
             supported_profiles=['ashlar-delta/0.3'],
             supported_revisions={SOURCE: ['fixture-schema-1']},
         )
-        self.assertEqual(capped.status, 'incomplete')
-        self.assertEqual(capped.code, 'RESULT_LIMIT')
-        self.assertFalse(capped.complete)
-        self.assertIsNone(capped.cursor)
+        self.assertEqual((capped.status, capped.code, capped.complete, capped.cursor),
+                         ('incomplete', 'RESULT_LIMIT', False, None))
         self.assertEqual(_plain(capped.rows), [{
             'source_system': SOURCE, 'type_id': 1, 'id': 1,
             'entity_version': 1, 'props_json': '{"23":"alpha"}', 'retained_json': '{}',
         }])
 
-        # With continuation: emits cursor and page 2 returns remaining row as ok/complete.
-        pol = _policy(continuation_supported=True, cursor_secret=b'test-secret-key')
+        # Continuation without cursor_secret refuses (no unsigned cursor path).
+        with self.assertRaisesRegex(ResolutionError, 'cursor_secret'):
+            _policy(continuation_supported=True)
+
+        # With signed continuation: emits signed cursor and page 2 completes cleanly.
+        pol = _policy(continuation_supported=True, cursor_secret=TEST_CURSOR_SECRET)
         page1 = read_list(
             executor, backend, pins, _vector(), pol,
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
@@ -226,8 +313,7 @@ class ReadListAndCountUnitTests(unittest.TestCase):
             supported_profiles=['ashlar-delta/0.3'],
             supported_revisions={SOURCE: ['fixture-schema-1']},
         )
-        self.assertEqual(page1.status, 'incomplete')
-        self.assertEqual(page1.code, 'RESULT_LIMIT')
+        self.assertEqual((page1.status, page1.code, page1.complete), ('incomplete', 'RESULT_LIMIT', False))
         self.assertIsNotNone(page1.cursor)
 
         page2 = read_list(
@@ -238,14 +324,8 @@ class ReadListAndCountUnitTests(unittest.TestCase):
             supported_profiles=['ashlar-delta/0.3'],
             supported_revisions={SOURCE: ['fixture-schema-1']},
         )
-        self.assertEqual(page2.status, 'ok')
-        self.assertIsNone(page2.code)
-        self.assertTrue(page2.complete)
-        self.assertIsNone(page2.cursor)
-        self.assertEqual(_plain(page2.rows), [{
-            'source_system': SOURCE, 'type_id': 1, 'id': 3,
-            'entity_version': 1, 'props_json': '{"23":"alpha"}', 'retained_json': '{}',
-        }])
+        self.assertEqual((page2.status, page2.code, page2.complete, page2.cursor), ('ok', None, True, None))
+        self.assertEqual([r['id'] for r in page2.rows], [3])
 
     def test_list_equals_exact_type_matching_no_coercion(self):
         pins = _Pins()
@@ -260,7 +340,6 @@ class ReadListAndCountUnitTests(unittest.TestCase):
         ]
         executor = _Executor(pins, list_rows=rows)
 
-        # String '1' does not match int 1 or bool True.
         res_str = read_list(
             executor, backend, pins, _vector(), _policy(),
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
@@ -270,7 +349,6 @@ class ReadListAndCountUnitTests(unittest.TestCase):
         )
         self.assertEqual([r['id'] for r in res_str.rows], [1])
 
-        # Int 1 does not match True or '1'.
         res_int = read_list(
             executor, backend, pins, _vector(), _policy(),
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
@@ -280,7 +358,6 @@ class ReadListAndCountUnitTests(unittest.TestCase):
         )
         self.assertEqual([r['id'] for r in res_int.rows], [2])
 
-        # Explicit null matches explicit null, not absent property.
         res_null = read_list(
             executor, backend, pins, _vector(), _policy(),
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
@@ -289,26 +366,6 @@ class ReadListAndCountUnitTests(unittest.TestCase):
             supported_revisions={SOURCE: ['fixture-schema-1']},
         )
         self.assertEqual([r['id'] for r in res_null.rows], [1])
-
-    def test_list_work_limit_returns_empty_incomplete(self):
-        pins = _Pins()
-        backend = _Backend()
-        rows = [
-            {'source_system': SOURCE, 'type_id': '1', 'id': '1', 'entity_version': '1',
-             'props_json': '{"23":"alpha"}', 'retained_json': '{}'},
-            {'source_system': SOURCE, 'type_id': '1', 'id': '3', 'entity_version': '1',
-             'props_json': '{"23":"alpha"}', 'retained_json': '{}'},
-        ]
-        executor = _Executor(pins, list_rows=rows)
-        res = read_list(
-            executor, backend, pins, _vector(), _policy(continuation_supported=True),
-            publication_id='native-graph-1', object_table=OBJECT_TABLE,
-            source=SOURCE, type_id=1, equals={}, limit=100, work_limit=1,
-            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
-            supported_revisions={SOURCE: ['fixture-schema-1']},
-        )
-        self.assertEqual((res.status, res.code, res.complete, res.rows, res.cursor),
-                         ('incomplete', 'WORK_LIMIT', False, (), None))
 
     def test_count_missing_null_and_case_sensitive_string_order(self):
         pins = _Pins()
@@ -329,8 +386,7 @@ class ReadListAndCountUnitTests(unittest.TestCase):
             context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
             supported_revisions={SOURCE: ['fixture-schema-1']},
         )
-        self.assertEqual(res.status, 'ok')
-        self.assertTrue(res.complete)
+        self.assertEqual((res.status, res.complete), ('ok', True))
         self.assertEqual(_plain(res.rows), [
             {'missing': True, 'count': 1},
             {'group': None, 'count': 1},
@@ -342,9 +398,7 @@ class ReadListAndCountUnitTests(unittest.TestCase):
     def test_count_refuses_non_string_group_value_without_coercion(self):
         pins = _Pins()
         backend = _Backend()
-        rows = [
-            {'source_system': SOURCE, 'type_id': '1', 'id': '1', 'props_json': '{"23":42}'},
-        ]
+        rows = [{'source_system': SOURCE, 'type_id': '1', 'id': '1', 'props_json': '{"23":42}'}]
         executor = _Executor(pins, count_rows=rows)
         res = read_count(
             executor, backend, pins, _vector(), _policy(),
@@ -364,9 +418,10 @@ class ReadListAndCountUnitTests(unittest.TestCase):
             {'source_system': SOURCE, 'type_id': '1', 'id': '2', 'props_json': '{"23":"beta"}'},
         ]
         executor = _Executor(pins, count_rows=rows)
+        pol = _policy(continuation_supported=True, cursor_secret=TEST_CURSOR_SECRET)
 
         work_capped = read_count(
-            executor, backend, pins, _vector(), _policy(continuation_supported=True),
+            executor, backend, pins, _vector(), pol,
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
             source=SOURCE, type_id=1, group_property='23',
             limit=100, work_limit=1, context=_ctx(),
@@ -376,7 +431,6 @@ class ReadListAndCountUnitTests(unittest.TestCase):
         self.assertEqual((work_capped.status, work_capped.code, work_capped.complete, work_capped.rows, work_capped.cursor),
                          ('incomplete', 'WORK_LIMIT', False, (), None))
 
-        pol = _policy(continuation_supported=True)
         page1 = read_count(
             executor, backend, pins, _vector(), pol,
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
@@ -400,7 +454,7 @@ class ReadListAndCountUnitTests(unittest.TestCase):
         self.assertEqual((page2.status, page2.code, page2.complete, page2.cursor), ('ok', None, True, None))
         self.assertEqual(_plain(page2.rows), [{'group': 'beta', 'count': 1}])
 
-    def test_related_count_deduplicates_parallel_edges_and_rejects_dangling_endpoint(self):
+    def test_related_count_deduplicates_parallel_edges_and_rejects_dangling_visible_endpoint(self):
         pins = _Pins()
         backend = _Backend()
         related_rows = [
@@ -434,7 +488,7 @@ class ReadListAndCountUnitTests(unittest.TestCase):
         self.assertEqual((res.status, res.code, res.complete), ('ok', None, True))
         self.assertEqual(_plain(res.rows), [{'group': 'bridge', 'count': 1}])
 
-        # Dangling endpoint raises ResolutionError.
+        # Dangling visible endpoint raises ResolutionError.
         dangling = [dict(related_rows[0], t_type_id=None, t_id=None, t_props_json=None)]
         bad_exec = _Executor(pins, related_rows=dangling)
         with self.assertRaisesRegex(ResolutionError, 'endpoint absent'):
@@ -461,34 +515,76 @@ class ReadListAndCountUnitTests(unittest.TestCase):
                 supported_revisions={SOURCE: ['fixture-schema-1']},
             )
 
-    def test_invalid_bounds_and_bool_as_int_refuse(self):
+    def test_invalid_bounds_and_shapes_return_unsupported_invalid_request(self):
         pins = _Pins()
         backend = _Backend()
         executor = _Executor(pins)
-        with self.assertRaises(ResolutionError):
+
+        invalid_calls = [
             read_list(
                 executor, backend, pins, _vector(), _policy(),
                 publication_id='native-graph-1', object_table=OBJECT_TABLE,
                 source=SOURCE, type_id=True, equals={}, context=_ctx(),
                 supported_profiles=['ashlar-delta/0.3'],
                 supported_revisions={SOURCE: ['fixture-schema-1']},
-            )
-        with self.assertRaises(ResolutionError):
+            ),
             read_list(
                 executor, backend, pins, _vector(), _policy(),
                 publication_id='native-graph-1', object_table=OBJECT_TABLE,
                 source=SOURCE, type_id=1, equals={}, limit=101, context=_ctx(),
                 supported_profiles=['ashlar-delta/0.3'],
                 supported_revisions={SOURCE: ['fixture-schema-1']},
-            )
-        with self.assertRaises(ResolutionError):
+            ),
             read_list(
                 executor, backend, pins, _vector(), _policy(),
                 publication_id='native-graph-1', object_table=OBJECT_TABLE,
                 source=SOURCE, type_id=1, equals={}, work_limit=0, context=_ctx(),
                 supported_profiles=['ashlar-delta/0.3'],
                 supported_revisions={SOURCE: ['fixture-schema-1']},
-            )
+            ),
+            read_lookup(
+                executor, backend, pins, _vector(), _policy(),
+                publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+                source=SOURCE, type_id=1, entity_id=1, wait_ms=30001, context=_ctx(),
+                supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            ),
+            execute_read(
+                executor, backend, pins, _vector(), _policy(),
+                publication_id='native-graph-1', tables=TABLES,
+                operation='list', args={'wrong': 1}, context=_ctx(),
+                supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            ),
+            execute_read(
+                executor, backend, pins, _vector(), _policy(),
+                publication_id='native-graph-1', tables=TABLES,
+                operation='traverse',
+                args={
+                    'start': {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 1},
+                    'steps': [
+                        {'rel_type_id': 11, 'direction': 'out'},
+                        {'rel_type_id': 12, 'direction': 'out'},
+                        {'rel_type_id': 13, 'direction': 'out'},
+                    ],
+                    'mode': 'nodes',
+                },
+                context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            ),
+            execute_read(
+                executor, backend, pins, _vector(), _policy(),
+                publication_id='native-graph-1', tables=TABLES,
+                operation='unknown', args={}, context=_ctx(),
+                supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            ),
+        ]
+        for res in invalid_calls:
+            self.assertEqual((res.status, res.code, res.complete, res.rows, res.publication_id),
+                             ('unsupported', 'INVALID_REQUEST', False, (), None))
+            self.assertEqual(_plain(res.source_progress), {})
+        self.assertEqual(executor.calls, [])
 
 
 class ReadProgressOutageDelegationUnitTests(unittest.TestCase):
@@ -510,7 +606,6 @@ class ReadProgressOutageDelegationUnitTests(unittest.TestCase):
         backend = _Backend()
         executor = _Executor(pins, lookup_rows=[self._a1_lookup_row()])
 
-        # Even with wait_ms=30000, per 2026-12-12 owner decision, no waiting occurs.
         res = read_lookup(
             executor, backend, pins, _vector(), _policy(),
             publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
@@ -544,42 +639,22 @@ class ReadProgressOutageDelegationUnitTests(unittest.TestCase):
             'props_json': '{"23":"alpha"}', 'retained_json': '{}',
         }])
 
-        # Unknown feed -> PROGRESS_INCOMPARABLE.
-        unknown = read_lookup(
-            executor, backend, pins, _vector(), _policy(),
-            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
-            source=SOURCE, type_id=1, entity_id=1,
-            minimum_progress={'other-feed': {'epoch': 'epoch-1', 'position': '1'}},
-            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
-            supported_revisions={SOURCE: ['fixture-schema-1']},
-        )
-        self.assertEqual((unknown.status, unknown.code, unknown.complete, unknown.rows),
-                         ('recovery_required', 'PROGRESS_INCOMPARABLE', False, ()))
-
-        # Mismatched epoch -> PROGRESS_INCOMPARABLE.
-        wrong_epoch = read_lookup(
-            executor, backend, pins, _vector(), _policy(),
-            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
-            source=SOURCE, type_id=1, entity_id=1,
-            minimum_progress={'native-feed': {'epoch': 'epoch-2', 'position': '1'}},
-            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
-            supported_revisions={SOURCE: ['fixture-schema-1']},
-        )
-        self.assertEqual((wrong_epoch.status, wrong_epoch.code, wrong_epoch.complete, wrong_epoch.rows),
-                         ('recovery_required', 'PROGRESS_INCOMPARABLE', False, ()))
-
-        # Cursor-only publication progress without numeric position -> PROGRESS_INCOMPARABLE.
-        cursor_backend = _Backend(source_progress={'native-feed': {'epoch': 'epoch-1', 'cursor': '1775'}})
-        incomparable = read_lookup(
-            executor, cursor_backend, pins, _vector(), _policy(),
-            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
-            source=SOURCE, type_id=1, entity_id=1,
-            minimum_progress={'native-feed': {'epoch': 'epoch-1', 'position': '1'}},
-            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
-            supported_revisions={SOURCE: ['fixture-schema-1']},
-        )
-        self.assertEqual((incomparable.status, incomparable.code, incomparable.complete),
-                         ('recovery_required', 'PROGRESS_INCOMPARABLE', False))
+        for bad_progress, target_backend in (
+            ({'other-feed': {'epoch': 'epoch-1', 'position': '1'}}, backend),
+            ({'native-feed': {'epoch': 'epoch-2', 'position': '1'}}, backend),
+            ({'native-feed': {'epoch': 'epoch-1', 'position': '1'}},
+             _Backend(source_progress={'native-feed': {'epoch': 'epoch-1', 'cursor': '1775'}})),
+        ):
+            incomp = read_lookup(
+                executor, target_backend, pins, _vector(), _policy(),
+                publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+                source=SOURCE, type_id=1, entity_id=1,
+                minimum_progress=bad_progress,
+                context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            )
+            self.assertEqual((incomp.status, incomp.code, incomp.complete, incomp.rows),
+                             ('recovery_required', 'PROGRESS_INCOMPARABLE', False, ()))
 
     def test_authorization_precedes_progress_disclosure_and_store_outage(self):
         pins = _Pins()
@@ -587,7 +662,6 @@ class ReadProgressOutageDelegationUnitTests(unittest.TestCase):
         backend.descriptor_error = StoreUnavailableError('Delta metastore unreachable')
         executor = _Executor(pins)
 
-        # Denied operation never discloses progress or calls backend/executor.
         denied = read_lookup(
             executor, backend, pins, _vector(), _policy(operation_allowed=False),
             publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
@@ -602,7 +676,6 @@ class ReadProgressOutageDelegationUnitTests(unittest.TestCase):
         self.assertEqual(backend.auth_calls, 0)
         self.assertEqual(executor.calls, [])
 
-        # Host-level backend.authorize PermissionError also refuses before progress disclosure.
         host_denied = read_lookup(
             executor, backend, pins, _vector(), _policy(),
             publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
@@ -618,7 +691,6 @@ class ReadProgressOutageDelegationUnitTests(unittest.TestCase):
 
     def test_store_outage_classifies_unavailable_without_masking_resolution_errors(self):
         pins = _Pins()
-        # Outage during descriptor fetch -> unavailable/STORE_UNAVAILABLE, no publication_id.
         backend_down = _Backend()
         backend_down.descriptor_error = StoreUnavailableError('Manifest store unreachable')
         executor = _Executor(pins)
@@ -633,7 +705,6 @@ class ReadProgressOutageDelegationUnitTests(unittest.TestCase):
                          ('unavailable', 'STORE_UNAVAILABLE', False, (), None))
         self.assertEqual(_plain(res_desc.source_progress), {})
 
-        # Outage during SQL query execution -> unavailable/STORE_UNAVAILABLE.
         backend_ok = _Backend()
         exec_down = _Executor(pins, query_error=StoreUnavailableError('SQL warehouse offline'))
         res_query = read_lookup(
@@ -646,7 +717,6 @@ class ReadProgressOutageDelegationUnitTests(unittest.TestCase):
         self.assertEqual((res_query.status, res_query.code, res_query.complete, res_query.publication_id),
                          ('unavailable', 'STORE_UNAVAILABLE', False, None))
 
-        # Integrity error (replaced table UUID) is NOT masked as STORE_UNAVAILABLE.
         exec_replaced = _Executor(pins, lookup_rows=[self._a1_lookup_row()])
         exec_replaced.replace_uuid_on_call = 1
         with self.assertRaisesRegex(ResolutionError, 'replaced'):
@@ -675,32 +745,23 @@ class ReadProgressOutageDelegationUnitTests(unittest.TestCase):
         self.assertEqual(backend.auth_calls, 0)
         self.assertEqual(executor.calls, [])
 
-        # Invalid wait_ms outside 0..30000 refuses as ResolutionError.
-        with self.assertRaises(ResolutionError):
-            read_lookup(
-                executor, backend, pins, _vector(), _policy(),
-                publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
-                source=SOURCE, type_id=1, entity_id=1, wait_ms=30001, context=_ctx(),
-                supported_profiles=['ashlar-delta/0.3'],
-                supported_revisions={SOURCE: ['fixture-schema-1']},
-            )
-
 
 class ReadPolicyAndCursorUnitTests(unittest.TestCase):
-    """Group 4 (US-003-AC9): injected policy port row/property hiding & cursor invalidation.
+    """Group 4 (US-003-AC9): injected policy port row/property hiding, work_limit, cursors.
 
     Exercises local injected policy enforcement only; claims no Unity Catalog security.
     """
 
-    def test_hidden_object_and_hidden_endpoint_edge_lookup_read_ok_empty(self):
+    def test_hidden_object_edge_and_props_retained_redaction(self):
         pins = _Pins()
         backend = _Backend()
         obj_row = {
             'source_system': SOURCE, 'type_id': '1', 'id': '1', 'entity_version': '1',
-            'props_json': '{"23":"secret","24":"public"}', 'retained_json': '{}',
+            'props_json': '{"23":"secret","24":"public"}',
+            'retained_json': '{"23":"secret-retained","nested":{"23":"drop","ok":1},"keep":"yes"}',
             'lookup_hash': _sha_hash(SOURCE, 'type_id', 1, 1),
         }
-        exec_obj = _Executor(pins, lookup_rows=[obj_row])
+        exec_obj = _Executor(pins, lookup_rows=[obj_row], list_rows=[obj_row])
         hidden_a1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 1}
         res_hidden = read_lookup(
             exec_obj, backend, pins, _vector(), _policy(hidden_identities=[hidden_a1]),
@@ -730,23 +791,32 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
         self.assertEqual((res_edge.status, res_edge.code, res_edge.complete, res_edge.rows),
                          ('ok', None, True, ()))
 
-        # Visible lookup with hidden property redacts the hidden property from props_json.
-        res_redacted = read_lookup(
+        # Visible lookup and list redact hidden property from BOTH props_json and retained_json.
+        res_lookup = read_lookup(
             exec_obj, backend, pins, _vector(), _policy(hidden_properties=['23']),
             publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
             source=SOURCE, type_id=1, entity_id=1, context=_ctx(),
             supported_profiles=['ashlar-delta/0.3'],
             supported_revisions={SOURCE: ['fixture-schema-1']},
         )
-        self.assertEqual((res_redacted.status, res_redacted.complete), ('ok', True))
-        self.assertEqual(res_redacted.rows[0]['props_json'], '{"24":"public"}')
+        self.assertEqual(res_lookup.rows[0]['props_json'], '{"24":"public"}')
+        self.assertEqual(res_lookup.rows[0]['retained_json'], '{"nested":{"ok":1},"keep":"yes"}')
+
+        res_list = read_list(
+            exec_obj, backend, pins, _vector(), _policy(hidden_properties=['23']),
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={}, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual(res_list.rows[0]['props_json'], '{"24":"public"}')
+        self.assertEqual(res_list.rows[0]['retained_json'], '{"nested":{"ok":1},"keep":"yes"}')
 
     def test_hidden_property_denied_before_sql_on_list_count_and_related_count(self):
         pins = _Pins()
         backend = _Backend()
         executor = _Executor(pins)
 
-        # List equals on hidden property -> denied/NOT_PERMITTED, zero SQL.
         res_list = read_list(
             executor, backend, pins, _vector(), _policy(hidden_properties=['23']),
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
@@ -758,7 +828,6 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
                          ('denied', 'NOT_PERMITTED', False, (), None))
         self.assertEqual(_plain(res_list.source_progress), {})
 
-        # Count groupProperty on hidden property -> denied/NOT_PERMITTED, zero SQL.
         res_count = read_count(
             executor, backend, pins, _vector(), _policy(hidden_properties=['23']),
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
@@ -769,7 +838,6 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
         self.assertEqual((res_count.status, res_count.code, res_count.complete, res_count.publication_id),
                          ('denied', 'NOT_PERMITTED', False, None))
 
-        # Related count with hidden related.groupProperty -> denied/NOT_PERMITTED, zero SQL.
         res_rel = read_count(
             executor, backend, pins, _vector(), _policy(hidden_properties=['24']),
             publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
@@ -783,32 +851,274 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
         self.assertEqual(backend.auth_calls, 0)
         self.assertEqual(executor.calls, [])
 
-    def test_hidden_rows_do_not_influence_count_or_trigger_type_refusal(self):
+    def test_work_limit_counts_only_visible_rows_across_all_operations(self):
         pins = _Pins()
-        backend = _Backend()
-        rows = [
-            # Hidden row has non-string value 999; must be filtered out before grouping.
-            {'source_system': SOURCE, 'type_id': '1', 'id': '1', 'props_json': '{"23":999}'},
-            {'source_system': SOURCE, 'type_id': '1', 'id': '3', 'props_json': '{"23":"alpha"}'},
-        ]
-        executor = _Executor(pins, count_rows=rows)
+        backend = _Backend(source_progress={'native-feed': {'epoch': 'epoch-1', 'position': '3'}})
         hidden_a1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 1}
-        res = read_count(
-            executor, backend, pins, _vector(), _policy(hidden_identities=[hidden_a1]),
+        pol = _policy(hidden_identities=[hidden_a1])
+
+        # list: 1 hidden + 1 visible with work_limit=1 -> ok (NOT WORK_LIMIT).
+        list_rows = [
+            {'source_system': SOURCE, 'type_id': '1', 'id': '1', 'entity_version': '1',
+             'props_json': '{"23":"alpha"}', 'retained_json': '{}'},
+            {'source_system': SOURCE, 'type_id': '1', 'id': '3', 'entity_version': '1',
+             'props_json': '{"23":"alpha"}', 'retained_json': '{}'},
+        ]
+        res_list = read_list(
+            _Executor(pins, list_rows=list_rows), backend, pins, _vector(), pol,
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={}, limit=100, work_limit=1,
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_list.status, res_list.complete), ('ok', True))
+        self.assertEqual([r['id'] for r in res_list.rows], [3])
+
+        # count: 1 hidden + 1 visible with work_limit=1 -> ok.
+        res_count = read_count(
+            _Executor(pins, count_rows=list_rows), backend, pins, _vector(), pol,
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, group_property='23', limit=100, work_limit=1,
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_count.status, res_count.complete), ('ok', True))
+        self.assertEqual(_plain(res_count.rows), [{'group': 'alpha', 'count': 1}])
+
+        # related-count: 1 hidden edge + 1 visible edge with work_limit=1 -> ok.
+        hidden_e1 = {'source_system': SOURCE, 'entity_kind': 'edge', 'type_id': 11, 'id': 1}
+        rel_rows = [
+            {
+                's_source_system': SOURCE, 's_type_id': '1', 's_id': '1',
+                'e_rel_type_id': '11', 'e_id': '1', 'e_dst_type': '2', 'e_dst_id': '1',
+                't_type_id': '2', 't_id': '1', 't_props_json': '{"23":"bridge"}',
+            },
+            {
+                's_source_system': SOURCE, 's_type_id': '1', 's_id': '1',
+                'e_rel_type_id': '11', 'e_id': '2', 'e_dst_type': '2', 'e_dst_id': '1',
+                't_type_id': '2', 't_id': '1', 't_props_json': '{"23":"bridge"}',
+            },
+        ]
+        res_rel = read_count(
+            _Executor(pins, related_rows=rel_rows), backend, pins, _vector(),
+            _policy(hidden_identities=[hidden_e1]),
+            publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
+            source=SOURCE, type_id=1, group_property='23',
+            related=RelatedCountSpec(11, 'out', '23'), limit=100, work_limit=1,
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_rel.status, res_rel.complete), ('ok', True))
+        self.assertEqual(_plain(res_rel.rows), [{'group': 'bridge', 'count': 1}])
+
+        # traverse: 1 hidden path + 1 visible path with work_limit=1 -> ok.
+        start_row = {
+            'source_system': SOURCE, 'type_id': '1', 'id': '1',
+            'lookup_hash': _sha_hash(SOURCE, 'type_id', 1, 1),
+        }
+        trav_rows = [
+            {
+                'e1_source_system': SOURCE, 'e1_rel_type_id': '11', 'e1_id': '1',
+                'e1_dst_type': '2', 'e1_dst_id': '1', 'n1_type_id': '2', 'n1_id': '1',
+            },
+            {
+                'e1_source_system': SOURCE, 'e1_rel_type_id': '11', 'e1_id': '2',
+                'e1_dst_type': '2', 'e1_dst_id': '1', 'n1_type_id': '2', 'n1_id': '1',
+            },
+        ]
+        res_trav = read_traverse_api(
+            _Executor(pins, lookup_rows=[start_row], traverse_rows=trav_rows),
+            backend, pins, _vector(), _policy(hidden_identities=[hidden_e1]),
+            publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
+            source=SOURCE, start_type_id=1, start_id=1,
+            steps=[{'rel_type_id': 11, 'direction': 'out'}], mode='paths',
+            limit=100, work_limit=1, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_trav.status, res_trav.complete), ('ok', True))
+        self.assertEqual(len(res_trav.rows), 1)
+
+        # changes: 1 hidden entry + 1 visible entry after '0' with work_limit=1 -> ok.
+        hist_rows = [
+            _history_row(position='1', delivery_id='h1', entity_id=1),
+            _history_row(position='2', delivery_id='h2', entity_id=3),
+        ]
+        res_changes = read_changes_api(
+            _Executor(pins, history_rows=hist_rows), backend, pins, _vector(), pol,
+            publication_id='native-graph-1', history_table=HISTORY_TABLE, object_table=OBJECT_TABLE,
+            feed='native-feed', epoch='epoch-1', after='0', limit=100, work_limit=1,
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_changes.status, res_changes.complete), ('ok', True))
+        self.assertEqual([r['delivery_id'] for r in res_changes.rows], ['h2'])
+
+    def test_corrupt_hidden_row_never_raises_across_operations(self):
+        pins = _Pins()
+        backend = _Backend(source_progress={'native-feed': {'epoch': 'epoch-1', 'position': '2'}})
+        hidden_a1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 1}
+        pol = _policy(hidden_identities=[hidden_a1])
+
+        corrupt_obj = {
+            'source_system': SOURCE, 'type_id': '1', 'id': '1', 'entity_version': 'not-an-int',
+            'props_json': '{corrupt', 'retained_json': '{corrupt',
+            'lookup_hash': _sha_hash(SOURCE, 'type_id', 1, 1),
+        }
+        good_obj = {
+            'source_system': SOURCE, 'type_id': '1', 'id': '3', 'entity_version': '1',
+            'props_json': '{"23":"alpha"}', 'retained_json': '{}',
+            'lookup_hash': _sha_hash(SOURCE, 'type_id', 1, 3),
+        }
+
+        # lookup on hidden corrupt object -> ok/empty.
+        res_lookup = read_lookup(
+            _Executor(pins, lookup_rows=[corrupt_obj]), backend, pins, _vector(), pol,
+            publication_id='native-graph-1', table=OBJECT_TABLE, kind='object',
+            source=SOURCE, type_id=1, entity_id=1, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_lookup.status, res_lookup.complete, res_lookup.rows), ('ok', True, ()))
+
+        # lookup on edge with hidden endpoint and corrupt payload -> ok/empty.
+        corrupt_edge = {
+            'source_system': SOURCE, 'rel_type_id': '11', 'id': '1', 'entity_version': 'bad',
+            'source_type': '1', 'source_id': '1', 'target_type': '2', 'target_id': '1',
+            'props_json': '{corrupt', 'retained_json': '{corrupt',
+            'lookup_hash': _sha_hash(SOURCE, 'rel_type_id', 11, 1),
+        }
+        res_edge = read_lookup(
+            _Executor(pins, lookup_rows=[corrupt_edge]), backend, pins, _vector(), pol,
+            publication_id='native-graph-1', table=EDGE_TABLE, object_table=OBJECT_TABLE,
+            kind='edge', source=SOURCE, type_id=11, entity_id=1, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_edge.status, res_edge.complete, res_edge.rows), ('ok', True, ()))
+
+        # list & count skip corrupt hidden row cleanly and return visible row.
+        res_list = read_list(
+            _Executor(pins, list_rows=[corrupt_obj, good_obj]), backend, pins, _vector(), pol,
+            publication_id='native-graph-1', object_table=OBJECT_TABLE,
+            source=SOURCE, type_id=1, equals={}, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual([r['id'] for r in res_list.rows], [3])
+
+        res_count = read_count(
+            _Executor(pins, count_rows=[corrupt_obj, good_obj]), backend, pins, _vector(), pol,
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
             source=SOURCE, type_id=1, group_property='23', context=_ctx(),
             supported_profiles=['ashlar-delta/0.3'],
             supported_revisions={SOURCE: ['fixture-schema-1']},
         )
-        self.assertEqual((res.status, res.complete), ('ok', True))
-        self.assertEqual(_plain(res.rows), [{'group': 'alpha', 'count': 1}])
+        self.assertEqual(_plain(res_count.rows), [{'group': 'alpha', 'count': 1}])
+
+        # related-count skips dangling/corrupt hidden row without raising.
+        corrupt_rel = [
+            {
+                's_source_system': SOURCE, 's_type_id': '1', 's_id': '1',
+                'e_rel_type_id': '11', 'e_id': '1', 'e_dst_type': '2', 'e_dst_id': '1',
+                't_type_id': None, 't_id': None, 't_props_json': '{corrupt',
+            },
+        ]
+        res_rel = read_count(
+            _Executor(pins, related_rows=corrupt_rel), backend, pins, _vector(), pol,
+            publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
+            source=SOURCE, type_id=1, group_property='23',
+            related=RelatedCountSpec(11, 'out', '23'), context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((res_rel.status, res_rel.complete, res_rel.rows), ('ok', True, ()))
+
+        # changes skips corrupt hidden history row without raising.
+        corrupt_hist = _history_row(position='1', delivery_id='h-bad', entity_id=1, corrupt_payload=True)
+        good_hist = _history_row(position='2', delivery_id='h-good', entity_id=3)
+        res_changes = read_changes_api(
+            _Executor(pins, history_rows=[corrupt_hist, good_hist]), backend, pins, _vector(), pol,
+            publication_id='native-graph-1', history_table=HISTORY_TABLE, object_table=OBJECT_TABLE,
+            feed='native-feed', epoch='epoch-1', after='0', context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual([r['delivery_id'] for r in res_changes.rows], ['h-good'])
+
+    def test_history_and_changes_enforce_row_endpoint_and_property_policy(self):
+        pins = _Pins()
+        backend = _Backend(source_progress={'native-feed': {'epoch': 'epoch-1', 'position': '3'}})
+        hidden_a1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 1}
+        pol = _policy(hidden_identities=[hidden_a1], hidden_properties=['23'])
+
+        obj_hidden_hist = _history_row(position='1', delivery_id='h-obj-hidden', entity_id=1)
+        edge_hidden_ep_hist = _history_row(
+            position='2', delivery_id='h-edge-hidden-ep', kind='edge', type_id=11, entity_id=1,
+            endpoints=[
+                {'source': SOURCE, 'kind': 'object', 'type_id': 1, 'id': 1},
+                {'source': SOURCE, 'kind': 'object', 'type_id': 2, 'id': 1},
+            ],
+        )
+        obj_visible_hist = _history_row(position='3', delivery_id='h-obj-visible', entity_id=3)
+
+        # history on hidden object -> ok/empty (indistinguishable from absent).
+        h_hidden = execute_read(
+            _Executor(pins, history_rows=[obj_hidden_hist]), backend, pins, _vector(), pol,
+            publication_id='native-graph-1', tables=TABLES, operation='history',
+            args={'identity': hidden_a1, 'entity_version': 1}, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((h_hidden.status, h_hidden.complete, h_hidden.rows), ('ok', True, ()))
+
+        # history on edge with hidden endpoint -> ok/empty.
+        h_edge = execute_read(
+            _Executor(pins, history_rows=[edge_hidden_ep_hist]), backend, pins, _vector(), pol,
+            publication_id='native-graph-1', tables=TABLES, operation='history',
+            args={
+                'identity': {'source_system': SOURCE, 'entity_kind': 'edge', 'type_id': 11, 'id': 1},
+                'entity_version': 1,
+            },
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((h_edge.status, h_edge.complete, h_edge.rows), ('ok', True, ()))
+
+        # history on visible object redacts hidden property from BOTH props_json and retained_json.
+        h_vis = execute_read(
+            _Executor(pins, history_rows=[obj_visible_hist]), backend, pins, _vector(), pol,
+            publication_id='native-graph-1', tables=TABLES, operation='history',
+            args={
+                'identity': {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 3},
+                'entity_version': 1,
+            },
+            context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual(len(h_vis.rows), 1)
+        self.assertEqual(h_vis.rows[0]['props_json'], '{"24":"public"}')
+        self.assertEqual(h_vis.rows[0]['retained_json'], '{"keep":"ok"}')
+
+        # changes omits hidden object and hidden-endpoint edge, and redacts visible entry.
+        ch_res = execute_read(
+            _Executor(pins, history_rows=[obj_hidden_hist, edge_hidden_ep_hist, obj_visible_hist]),
+            backend, pins, _vector(), pol,
+            publication_id='native-graph-1', tables=TABLES, operation='changes',
+            args={'feed': 'native-feed', 'epoch': 'epoch-1', 'after': '0'}, context=_ctx(),
+            supported_profiles=['ashlar-delta/0.3'],
+            supported_revisions={SOURCE: ['fixture-schema-1']},
+        )
+        self.assertEqual((ch_res.status, ch_res.complete), ('ok', True))
+        self.assertEqual([r['delivery_id'] for r in ch_res.rows], ['h-obj-visible'])
+        self.assertEqual(ch_res.rows[0]['props_json'], '{"24":"public"}')
+        self.assertEqual(ch_res.rows[0]['retained_json'], '{"keep":"ok"}')
 
     def test_traverse_excludes_hidden_start_intermediate_terminal_and_edge(self):
         pins = _Pins()
         backend = _Backend()
         start_row = {
-            'source_system': SOURCE, 'type_id': '1', 'id': '1', 'entity_version': '1',
-            'props_json': '{"23":"alpha"}', 'retained_json': '{}',
+            'source_system': SOURCE, 'type_id': '1', 'id': '1',
             'lookup_hash': _sha_hash(SOURCE, 'type_id', 1, 1),
         }
         two_hop_rows = [
@@ -827,7 +1137,6 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
         ]
         steps = [{'rel_type_id': 11, 'direction': 'out'}, {'rel_type_id': 12, 'direction': 'out'}]
 
-        # Hidden start -> ok/empty without executing edge join.
         exec_start = _Executor(pins, lookup_rows=[start_row], traverse_rows=two_hop_rows)
         hidden_a1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 1, 'id': 1}
         res_start = read_traverse_api(
@@ -840,11 +1149,10 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
         self.assertEqual((res_start.status, res_start.complete, res_start.rows), ('ok', True, ()))
         self.assertFalse(any('e1_source_system' in sql for sql, _ in exec_start.calls))
 
-        # Hidden intermediate B1 -> all paths through B1 excluded.
-        exec_mid = _Executor(pins, lookup_rows=[start_row], traverse_rows=two_hop_rows)
         hidden_b1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 2, 'id': 1}
         res_mid = read_traverse_api(
-            exec_mid, backend, pins, _vector(), _policy(hidden_identities=[hidden_b1]),
+            _Executor(pins, lookup_rows=[start_row], traverse_rows=two_hop_rows),
+            backend, pins, _vector(), _policy(hidden_identities=[hidden_b1]),
             publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
             source=SOURCE, start_type_id=1, start_id=1, steps=steps, mode='nodes',
             context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
@@ -852,11 +1160,10 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
         )
         self.assertEqual((res_mid.status, res_mid.complete, res_mid.rows), ('ok', True, ()))
 
-        # Hidden terminal C1 -> only C2 returned.
-        exec_term = _Executor(pins, lookup_rows=[start_row], traverse_rows=two_hop_rows)
         hidden_c1 = {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 3, 'id': 1}
         res_term = read_traverse_api(
-            exec_term, backend, pins, _vector(), _policy(hidden_identities=[hidden_c1]),
+            _Executor(pins, lookup_rows=[start_row], traverse_rows=two_hop_rows),
+            backend, pins, _vector(), _policy(hidden_identities=[hidden_c1]),
             publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
             source=SOURCE, start_type_id=1, start_id=1, steps=steps, mode='nodes',
             context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
@@ -866,11 +1173,10 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
             {'source_system': SOURCE, 'entity_kind': 'object', 'type_id': 3, 'id': 2},
         ])
 
-        # Hidden edge (11, 1) -> only path using (11, 2) returned in paths mode.
-        exec_edge = _Executor(pins, lookup_rows=[start_row], traverse_rows=two_hop_rows)
         hidden_e1 = {'source_system': SOURCE, 'entity_kind': 'edge', 'type_id': 11, 'id': 1}
         res_edge = read_traverse_api(
-            exec_edge, backend, pins, _vector(), _policy(hidden_identities=[hidden_e1]),
+            _Executor(pins, lookup_rows=[start_row], traverse_rows=two_hop_rows),
+            backend, pins, _vector(), _policy(hidden_identities=[hidden_e1]),
             publication_id='native-graph-1', object_table=OBJECT_TABLE, edge_table=EDGE_TABLE,
             source=SOURCE, start_type_id=1, start_id=1, steps=steps, mode='paths',
             context=_ctx(), supported_profiles=['ashlar-delta/0.3'],
@@ -879,7 +1185,7 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
         self.assertEqual([[(e['type_id'], e['id']) for e in p['edges']] for p in res_edge.rows],
                          [[(11, 2), (12, 4)]])
 
-    def test_cursor_invalidated_by_policy_principal_publication_args_and_tamper(self):
+    def test_cursor_bound_to_effective_policy_not_caller_string_and_always_signed(self):
         pins = _Pins()
         backend = _Backend()
         rows = [
@@ -889,10 +1195,13 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
              'props_json': '{"23":"alpha"}', 'retained_json': '{}'},
         ]
         executor = _Executor(pins, list_rows=rows)
-        pol = _policy(continuation_supported=True, cursor_secret=b'hmac-unit-key')
-
+        pol_v1 = _policy(
+            policy_revision='old-policy',
+            continuation_supported=True,
+            cursor_secret=TEST_CURSOR_SECRET,
+        )
         page1 = read_list(
-            executor, backend, pins, _vector(), pol,
+            executor, backend, pins, _vector(), pol_v1,
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
             source=SOURCE, type_id=1, equals={}, limit=1, work_limit=1000,
             context=_ctx(principal='reader', policy_revision='old-policy'),
@@ -901,62 +1210,62 @@ class ReadPolicyAndCursorUnitTests(unittest.TestCase):
         )
         self.assertIsNotNone(page1.cursor)
 
-        # Changed policy_revision -> CURSOR_INVALID.
-        res_pol = read_list(
-            executor, backend, pins, _vector(), pol,
+        # Changing the actual policy rules (even with the SAME caller context string
+        # and even with the SAME policy_revision label!) invalidates the cursor.
+        pol_changed_rules = _policy(
+            policy_revision='old-policy',
+            hidden_properties=['24'],
+            continuation_supported=True,
+            cursor_secret=TEST_CURSOR_SECRET,
+        )
+        res_rules = read_list(
+            executor, backend, pins, _vector(), pol_changed_rules,
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
             source=SOURCE, type_id=1, equals={}, limit=100, work_limit=1000,
-            cursor=page1.cursor, context=_ctx(principal='reader', policy_revision='policy1'),
+            cursor=page1.cursor,
+            context=_ctx(principal='reader', policy_revision='old-policy'),
             supported_profiles=['ashlar-delta/0.3'],
             supported_revisions={SOURCE: ['fixture-schema-1']},
         )
-        self.assertEqual((res_pol.status, res_pol.code, res_pol.complete, res_pol.rows),
+        self.assertEqual((res_rules.status, res_rules.code, res_rules.complete, res_rules.rows),
                          ('recovery_required', 'CURSOR_INVALID', False, ()))
 
-        # Changed principal -> CURSOR_INVALID.
-        res_user = read_list(
-            executor, backend, pins, _vector(), pol,
+        # Changing policy_revision on the policy port invalidates the cursor.
+        pol_v2 = _policy(
+            policy_revision='policy1',
+            continuation_supported=True,
+            cursor_secret=TEST_CURSOR_SECRET,
+        )
+        res_rev = read_list(
+            executor, backend, pins, _vector(), pol_v2,
             publication_id='native-graph-1', object_table=OBJECT_TABLE,
             source=SOURCE, type_id=1, equals={}, limit=100, work_limit=1000,
-            cursor=page1.cursor, context=_ctx(principal='other-reader', policy_revision='old-policy'),
+            cursor=page1.cursor,
+            context=_ctx(principal='reader', policy_revision='policy1'),
             supported_profiles=['ashlar-delta/0.3'],
             supported_revisions={SOURCE: ['fixture-schema-1']},
         )
-        self.assertEqual((res_user.status, res_user.code), ('recovery_required', 'CURSOR_INVALID'))
+        self.assertEqual((res_rev.status, res_rev.code), ('recovery_required', 'CURSOR_INVALID'))
 
-        # Changed publication_id -> CURSOR_INVALID (never silently continues on newer snapshot).
-        res_pub = read_list(
-            executor, backend, pins, _vector(pub_id='native-graph-2'), pol,
-            publication_id='native-graph-2', object_table=OBJECT_TABLE,
-            source=SOURCE, type_id=1, equals={}, limit=100, work_limit=1000,
-            cursor=page1.cursor, context=_ctx(principal='reader', policy_revision='old-policy'),
-            supported_profiles=['ashlar-delta/0.3'],
-            supported_revisions={SOURCE: ['fixture-schema-1']},
-        )
-        self.assertEqual((res_pub.status, res_pub.code), ('recovery_required', 'CURSOR_INVALID'))
-
-        # Changed equals filter -> CURSOR_INVALID.
-        res_args = read_list(
-            executor, backend, pins, _vector(), pol,
-            publication_id='native-graph-1', object_table=OBJECT_TABLE,
-            source=SOURCE, type_id=1, equals={'23': 'alpha'}, limit=100, work_limit=1000,
-            cursor=page1.cursor, context=_ctx(principal='reader', policy_revision='old-policy'),
-            supported_profiles=['ashlar-delta/0.3'],
-            supported_revisions={SOURCE: ['fixture-schema-1']},
-        )
-        self.assertEqual((res_args.status, res_args.code), ('recovery_required', 'CURSOR_INVALID'))
-
-        # Tampered cursor HMAC -> CURSOR_INVALID.
+        # Changed principal, changed publication, changed filter, tampered MAC, and
+        # unsigned literal tokens all yield CURSOR_INVALID.
         tampered = page1.cursor[:-1] + ('0' if page1.cursor[-1] != '0' else '1')
-        res_tamper = read_list(
-            executor, backend, pins, _vector(), pol,
-            publication_id='native-graph-1', object_table=OBJECT_TABLE,
-            source=SOURCE, type_id=1, equals={}, limit=100, work_limit=1000,
-            cursor=tampered, context=_ctx(principal='reader', policy_revision='old-policy'),
-            supported_profiles=['ashlar-delta/0.3'],
-            supported_revisions={SOURCE: ['fixture-schema-1']},
-        )
-        self.assertEqual((res_tamper.status, res_tamper.code), ('recovery_required', 'CURSOR_INVALID'))
+        for label, cur, target_pub, target_eq, target_ctx in (
+            ('principal', page1.cursor, 'native-graph-1', {}, _ctx('other-reader', 'old-policy')),
+            ('publication', page1.cursor, 'native-graph-2', {}, _ctx('reader', 'old-policy')),
+            ('equals', page1.cursor, 'native-graph-1', {'23': 'alpha'}, _ctx('reader', 'old-policy')),
+            ('tampered-mac', tampered, 'native-graph-1', {}, _ctx('reader', 'old-policy')),
+            ('unsigned-token', 'fixture-cursor', 'native-graph-1', {}, _ctx('reader', 'old-policy')),
+        ):
+            res = read_list(
+                executor, backend, pins, _vector(pub_id=target_pub), pol_v1,
+                publication_id=target_pub, object_table=OBJECT_TABLE,
+                source=SOURCE, type_id=1, equals=target_eq, limit=100, work_limit=1000,
+                cursor=cur, context=target_ctx,
+                supported_profiles=['ashlar-delta/0.3'],
+                supported_revisions={SOURCE: ['fixture-schema-1']},
+            )
+            self.assertEqual((res.status, res.code), ('recovery_required', 'CURSOR_INVALID'), label)
 
 
 if __name__ == '__main__':
