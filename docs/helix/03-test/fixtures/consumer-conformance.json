@@ -1433,8 +1433,8 @@
         "QUERY-02",
         "QUERY-04"
       ],
-      "status": "not built",
-      "missingFeature": "No native consumer two-hop terminal-node traversal read over object_current/edge_current (Weft two-hop paths cover counts and root projections, not distinct terminal-node traversal rows).",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_bounded_traversal",
       "publication": "graph",
       "request": {
         "operation": "traverse",
@@ -1549,8 +1549,8 @@
         "QUERY-01",
         "QUERY-02"
       ],
-      "status": "not built",
-      "missingFeature": "No native consumer one-hop outgoing traversal read over object_current/edge_current (Weft RELATED_KEYS covers compiled UMF key collections rather than a native whole-entity traversal read).",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_bounded_traversal",
       "publication": "graph",
       "request": {
         "operation": "traverse",
@@ -1598,8 +1598,8 @@
         "QUERY-02",
         "QUERY-04"
       ],
-      "status": "not built",
-      "missingFeature": "No native consumer two-hop edge-distinct path-enumeration read returning (nodes, edges) sequences over object_current/edge_current.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_bounded_traversal",
       "publication": "graph",
       "request": {
         "operation": "traverse",
@@ -1795,8 +1795,8 @@
         "US-003-AC4",
         "QUERY-02"
       ],
-      "status": "not built",
-      "missingFeature": "No native consumer fixed-depth traversal read with cycle-bounded depth-2 execution over object_current/edge_current.",
+      "status": "runs",
+      "test": "tests/test_native_whole_entity_delta_conformance.py::test_native_bounded_traversal",
       "publication": "graph",
       "request": {
         "operation": "traverse",
