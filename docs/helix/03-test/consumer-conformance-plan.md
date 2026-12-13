@@ -33,7 +33,7 @@ requirements stay visible until implemented.
 | Level | Coverage target | Gate |
 | --- | --- | --- |
 | Fixture validation | Unique case IDs, native identities/events, valid `"runs"`/`"not built"` statuses, existing named tests, and every claimed criterion covered (`tests/test_consumer_conformance_corpus.py`) | Every PR (no Spark) |
-| Local Delta contract | Executable publication, stale bulk bootstrap refusal, singleton, bounded 1-/2-hop traversal, list, count, related count, work cap, progress readiness, outage/delegation classification, injected policy port, cursor invalidation, history, changes-since and expired-history cases on real local Delta (`tests/test_native_whole_entity_delta_conformance.py`) | Before boundary conformance claim |
+| Local Delta contract | Executable publication, stale bulk bootstrap refusal, singleton, bounded 1-/2-hop traversal, list, count, related count, work cap, progress readiness, outage/delegation classification, injected policy port, cursor invalidation (only `list` and `count` mint continuation cursors; `traverse`, `history` and `changes` carry no cursor in this profile and refuse any supplied cursor with `CURSOR_INVALID`), history, changes-since and expired-history cases on real local Delta (`tests/test_native_whole_entity_delta_conformance.py`) | Before boundary conformance claim |
 | Platform integration | Real catalog publication failure/recovery, Unity Catalog policy delegation and progress visibility | Before Databricks support claim |
 | Query feasibility | Workload, plans, runtime and measurements for US-003-AC5 | Before performance acceptance |
 
@@ -135,7 +135,11 @@ every criterion claimed in the table below is covered by at least one case.
 The existing story requirements remain authoritative. Additional native rules
 (`PUB-replace-absent`, `PUB-delivery-conflict`, `PUB-delete-carrier`) also run
 on local Delta. These cases exercise specific examples; they do not exhaust
-each criterion. Policy cases run against an injected `ReadPolicy` port and claim
+each criterion, and the positive traversal cases run the older `read_traverse`
+function, which allows or refuses whole rows rather than dropping hidden rows or
+hidden-endpoint edges, so they are not proof of hidden-row exclusion; the read
+API's injected-policy cases are. Policy cases run against an injected
+`ReadPolicy` port and claim
 no Databricks Unity Catalog security or end-user delegation. Actual retention
 period decisions (PRD Q10/Q6), feed/publisher boundaries (PRD Q9), and platform
 integration evidence on Databricks remain separate gates.

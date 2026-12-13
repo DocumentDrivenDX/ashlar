@@ -106,8 +106,9 @@ than what the feed still holds refuses (`RECOVERY_REQUIRED`) unless a new epoch
 is declared. As implementation choices in `plan_bootstrap` / `bootstrap_sql_plan`,
 each feed's lower bound is stored in `validation_report_json.feed_retention`, a
 same-epoch bulk reload older than published feed progress is also refused
-(`RECOVERY_REQUIRED`), and existing delete markers are retained across declared
-new epochs so deleted IDs cannot be resurrected. Late events, snapshot
+(`RECOVERY_REQUIRED`) even when it is not older than the readable lower bound,
+and existing delete markers survive a declared new epoch so a snapshot cannot
+bring a deleted ID back. Late events, snapshot
 visibility (PRD Q3), and actual retention periods (PRD Q10/Q6) remain undecided.
 Publication ID and `recorded_at` are operational metadata: replay equivalence
 means identical current rows, logical history, tombstones and source progress,
