@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Inert Spark metadata ports and actual private lease/source lifecycle only."""
 from dataclasses import replace
-from contextlib import contextmanager
+from contextlib import closing,contextmanager,redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 import sqlite3
-import hashlib,json,tempfile,unittest,uuid
+import hashlib,io,json,tempfile,unittest,uuid
 from types import MappingProxyType
 from unittest.mock import patch,MagicMock
 import test_configured_source_admission as fixtures
+from ashlar.cli import main
 from ashlar_host.configured_local_runtime import ConfiguredLocalRuntimeConfig,ConfiguredLocalAdmission,initialize_configured_local,publish_configured_local,read_configured_local,run_configured_local_delta4_transaction1,_fields
 from ashlar_host.delta_custody import DeltaTarget,LocalDeltaTransport
 
@@ -166,9 +167,23 @@ class Tests(unittest.TestCase):
                     run_configured_local_delta4_transaction1(config)
                 self.assertFalse(config.output.exists())
                 journal=config.installation/'operations.sqlite';journal.touch(mode=0o600)
+                with closing(sqlite3.connect(journal))as original:
+                    original.execute('CREATE TABLE local_installation(id INTEGER PRIMARY KEY,original TEXT)')
+                    original.execute('INSERT INTO local_installation VALUES(1,?)',(json.dumps({'installation':'retired','targets':[],'installation_profile':profile}),))
+                    original.commit()
                 with self.assertRaisesRegex(ValueError,refusal):
                     LocalDeltaTransport.require_existing_journal(journal,'retired',
                         (DeltaTarget('local.trussgraph.manifest',config.installation,'uuid'),),installation_profile=profile)
+                page=root/'page.json';page.write_bytes(b'{}');jars=[root/'delta.jar',root/'storage.jar']
+                for jar in jars:jar.write_bytes(b'jar')
+                resume=root/'resume.json';resume.write_text(json.dumps({'connection_uri':'postgresql://invented','feed':'graph',
+                    'publication_directory':str(config.installation),'jars':[str(jar)for jar in jars],'request_digest':'a'*64,
+                    'source_page_path':str(page),'source_page_sha256':hashlib.sha256(page.read_bytes()).hexdigest(),
+                    'carrier_profile':'ashlar-delta/0.4-xxhash64'}))
+                errors=io.StringIO()
+                with patch('sys.argv',['ashlar','resume-truss-graph','--configuration',str(resume),'--output',str(root/'resumed.json')]), \
+                        redirect_stderr(errors),self.assertRaises(SystemExit):main()
+                self.assertRegex(errors.getvalue(),refusal)
 
     def test_delta4_transaction1_composition_closes_owners_if_spark_open_fails(self):
         with tempfile.TemporaryDirectory()as directory:
