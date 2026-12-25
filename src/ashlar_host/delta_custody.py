@@ -87,28 +87,36 @@ def sha(value):
 
 _LOCAL_INSTALLATION_PROFILES = frozenset((
     'ashlar-local-current-installation-profile/0.1',
+    'ashlar-local-current-installation-profile/0.5',
+))
+_RETIRED_INSTALLATION_PROFILES = (
     'ashlar-local-current-installation-profile/0.2',
     'ashlar-local-current-installation-profile/0.3',
     'ashlar-local-current-installation-profile/0.4',
-    'ashlar-local-current-installation-profile/0.5',
-))
+)
+
+
+def refuse_retired_installation_profile(profile):
+    """Refuse an installation whose profile this version no longer opens."""
+    if type(profile) is dict and profile.get('profile') in _RETIRED_INSTALLATION_PROFILES:
+        raise LocalDeltaError('Installation profile ' + profile['profile']
+            + ' is no longer supported; Ashlar 0.1.0 was the last version that opens it')
 
 
 def _retained_installation_profile(profile, targets=None):
     """Validate and freeze a supported local installation profile.
 
-    The SDK 0.10.1 `/0.4` and Rust Core 0.10.6 `/0.5` profiles have closed,
-    version-specific identities and
+    The Rust Core 0.10.6 `/0.5` profile has a closed, version-specific identity and
     six carrier-role aliases. Its semantic schema/UMF checks remain owned by
     `verify_local_current_profile`; this transport gate binds its exact role
     aliases to the six registered native targets and retains the complete bytes.
     """
+    refuse_retired_installation_profile(profile)
     if (type(profile) is not dict or len(encoded(profile).encode()) > 65536
             or profile.get('profile') not in _LOCAL_INSTALLATION_PROFILES):
         raise LocalDeltaError('Exact bounded local current installation profile required')
     original = json.loads(encoded(profile))
-    if original['profile'] in ('ashlar-local-current-installation-profile/0.4',
-                               'ashlar-local-current-installation-profile/0.5'):
+    if original['profile'] == 'ashlar-local-current-installation-profile/0.5':
         from .configured_local_delta4_publication import (
             INSTALLATION_ROLES, LOCAL_ROLE_BY_CARRIER, _delta4_profile_role,
             _delta4_profile_table_prefix,
