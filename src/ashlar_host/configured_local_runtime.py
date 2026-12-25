@@ -101,17 +101,17 @@ def _runtime(config):
     _,_,jars=attest_runtime(config)
     return jars
 
-def open_configured_local_spark(config,jars,warehouse,*,app_name='Ashlar configured-local Delta publication',driver_memory='512m'):
+def open_configured_local_spark(config,jars,warehouse,*,app_name='Ashlar configured-local Delta publication'):
     """Open the attested configured-local Spark session with an explicit warehouse."""
     selected=_runtime(config);_require(type(jars)in (list,tuple)and list(jars)==selected)
     _require(isinstance(warehouse,Path) and warehouse.is_absolute() and warehouse.resolve()==warehouse)
-    _require(type(app_name)is str and 0<len(app_name)<=128 and driver_memory in ('512m','2g'))
+    _require(type(app_name)is str and 0<len(app_name)<=128)
     from pyspark import SparkContext
     from pyspark.sql import SparkSession
     _require(SparkSession.getActiveSession()is None and getattr(SparkSession,'_instantiatedSession',None)is None)
     _require(getattr(SparkContext,'_active_spark_context',None)is None)
     return (SparkSession.builder.master('local[1]').appName(app_name)
-        .config('spark.driver.memory',driver_memory).config('spark.ui.enabled','false').config('spark.sql.shuffle.partitions','1')
+        .config('spark.driver.memory','512m').config('spark.ui.enabled','false').config('spark.sql.shuffle.partitions','1')
         .config('spark.databricks.delta.snapshotPartitions','1').config('spark.sql.session.timeZone','UTC')
         .config(PARAMETER_SUBSTITUTION_SETTING,'true')
         .config('spark.sql.ansi.enabled','true').config('spark.sql.decimalOperations.allowPrecisionLoss','false')
@@ -120,21 +120,14 @@ def open_configured_local_spark(config,jars,warehouse,*,app_name='Ashlar configu
         .config('spark.sql.warehouse.dir',str(warehouse)).getOrCreate())
 
 
-def open_finite_spark(config,jars,*,r02=False):
-    """Open the bounded local runtime; only the private R02 continuation gets 2 GiB."""
-    _require(type(r02)is bool)
-    return open_configured_local_spark(config,jars,config.output/'warehouse',
-        app_name='Ashlar R02 Weft 0.53 continuation' if r02 else 'Ashlar configured-local Delta publication',
-        driver_memory='2g' if r02 else '512m')
+def open_finite_spark(config,jars):
+    """Open the bounded local runtime."""
+    return open_configured_local_spark(config,jars,config.output/'warehouse')
 
 
-def verify_driver_memory(spark,*,r02):
-    """Check Spark's selected heap setting and the live R02 JVM heap size."""
-    expected='2g' if r02 else '512m'
-    _require(spark.conf.get('spark.driver.memory')==expected)
-    if r02:
-        actual=int(spark.sparkContext._jvm.java.lang.Runtime.getRuntime().maxMemory())
-        _require(1792*1024*1024<=actual<=2304*1024*1024)
+def verify_driver_memory(spark):
+    """Check Spark's selected heap setting."""
+    _require(spark.conf.get('spark.driver.memory')=='512m')
 
 
 def _fields(carrier_profile='ashlar-delta/0.3'):
@@ -301,7 +294,7 @@ def _run(config,ordinal,*,selector=None,query=None,export=False):
         spark=open_finite_spark(config,jars)
         _require(spark.sparkContext.master=='local[1]'and spark.conf.get('spark.sql.session.timeZone')=='UTC'
             and spark.conf.get(PARAMETER_SUBSTITUTION_SETTING)=='true')
-        verify_driver_memory(spark,r02=False)
+        verify_driver_memory(spark)
         _require(spark.version=='4.2.0' and spark.sparkContext._jvm.java.lang.System.getProperty('java.specification.version')=='21')
         _require(spark.conf.get('spark.jars')==','.join(str(p)for p in jars))
         verify_loaded_delta_class(spark,jars)
@@ -503,7 +496,7 @@ def run_configured_local_delta4_transaction1(config):
         _require(spark.sparkContext.master == 'local[1]'
                  and spark.conf.get('spark.sql.session.timeZone') == 'UTC'
                  and spark.conf.get(PARAMETER_SUBSTITUTION_SETTING) == 'true')
-        verify_driver_memory(spark, r02=False)
+        verify_driver_memory(spark)
         _require(spark.version == '4.2.0'
                  and spark.sparkContext._jvm.java.lang.System.getProperty(
                      'java.specification.version') == '21'
