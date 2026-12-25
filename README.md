@@ -10,7 +10,7 @@ Catalog is the first target. Documentation: <https://documentdrivendx.github.io/
 
 ## Install
 
-The distribution is `umf-ashlar` (import `ashlar`). `pyproject.toml` allows Python 3.9 or later; CI tests 3.11 and 3.13. The core has no
+The distribution is `umf-ashlar` (import `ashlar`). `pyproject.toml` requires Python 3.11 or later; CI tests 3.11 and 3.13. The core has no
 runtime dependencies. Extras add the engines:
 
 | Extra | Adds |

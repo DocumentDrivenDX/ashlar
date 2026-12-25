@@ -42,7 +42,7 @@ stories for domain assumptions; record license choice before public release.
 
 ### Portable Python library and configuration
 
-Ashlar retains Python 3.9+ and its dependency-free core. Python 3.12+, uv and
+Ashlar retains Python 3.11+ and its dependency-free core. Python 3.12+, uv and
 pydantic-settings v2 are the preferred application-host configuration route;
 this does not impose SDK/runtime dependencies on portable core users. Host
 configuration owns typed validation and injects immutable values/ports. Each key

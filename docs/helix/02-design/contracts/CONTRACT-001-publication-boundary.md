@@ -536,7 +536,7 @@ unknown groups/options and invalid finite bounds MUST refuse before effects.
 | Fresh root, installation ID, stream, predecessor, clock and namespace | Explicit operator/trusted fresh configuration | Exclusive new target; complete original plan retained; actual UUIDs observed under independent authority |
 | Resume installation/registry, journal and original plan; invocation evidence output | Explicit retained installation custody | Exact original identities and separate fresh invocation output; no initialization fallback |
 | Two source and consumer/ACK registrations and ordinary session factories | Independently authorized source operator injection | Complete actual identity and current source/ACK rights; descriptors alone grant none |
-| Native runtime/JAR locations and writer/exclusivity/retention ports | Operator locations/authority; developer runtime/hash profile | Exact selected Python3.11 native profile, independent authority; portable core remains3.9 |
+| Native runtime/JAR locations and writer/exclusivity/retention ports | Operator locations/authority; developer runtime/hash profile | Exact selected Python3.11 native profile, independent authority; portable core requires3.11 or later |
 | Input/receipt/report/result limits, deadlines and diagnostics | Developer admissible ceilings; operator finite selections | Typed non-bool bounds, no silent truncation, CONTRACT-006 privacy/loss; no unimplemented hard native deadline claim |
 
 ### Fresh current-core two-source acceptance amendment

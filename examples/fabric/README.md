@@ -1,6 +1,6 @@
 # Query two frozen Fabric graph releases
 
-Run this checker from the Ashlar repository root with Python 3.9 or later and
+Run this checker from the Ashlar repository root with Python 3.11 or later and
 Azure CLI on `PATH`. Use an existing signed-in account that can query both graph
 items; the command does not provision capacity or change permissions.
 

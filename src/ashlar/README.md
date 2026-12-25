@@ -1,6 +1,6 @@
 # Ashlar toolkit components
 
-Ashlar's Python3.9+ standard-library core supplies admitted schema intake,
+Ashlar's Python3.11+ standard-library core supplies admitted schema intake,
 whole-entity graph application, immutable publication resolution and guarded
 query orchestration. Authenticated database transports and deployment tools
 remain separate from the portable library. Start with the

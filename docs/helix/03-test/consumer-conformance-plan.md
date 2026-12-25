@@ -498,7 +498,7 @@ Assert primary identity, all required cleanup attempts and withheld success.
 Report availability failure does not undo an already committed publication/ACK.
 Use synthetic privacy sentinels across every selected diagnostic sink and verify
 bounded capture/loss semantics under CONTRACT-006. Run the real module checker
-with allowed and forbidden edges, and prove core preparation works on Python3.9
+with allowed and forbidden edges, and prove core preparation works on Python3.11
 without SDKs. Preserve existing runtime qualification; keep Spark functional runs
 sequential local[1]/512MiB. Retain exact source/package/runtime/input/command pins
 and phase outcomes; source-only or prior same-process tool evidence does not

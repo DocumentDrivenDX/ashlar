@@ -139,7 +139,7 @@ credential and resource-detector settings. Do not attach to global providers,
 auto-instrument, ingest JSONL with a second exporter or enable exporter debug
 payloads. Each run owns one provider set and one route per signal. Missing SDKs,
 invalid settings or an unsupported interpreter refuse the selected profile before
-operation effects; Python 3.9 portable-core support is unchanged.
+operation effects; the portable core requires Python 3.11 or later.
 
 | Limit | Allowed configuration and meaning |
 | --- | --- |
