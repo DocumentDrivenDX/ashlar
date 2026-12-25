@@ -326,7 +326,6 @@ def _run(config,ordinal,*,selector=None,query=None,export=False):
         from .configured_local_query import ConfiguredLocalQueryConfig
         from .configured_sdk_pages import ConfiguredSdkPagesConfig
         _require(type(query)in (ConfiguredLocalQueryConfig,ConfiguredSdkPagesConfig));query.__post_init__()
-    _require(query is None or type(query.compiler).__name__!='Weft053Distribution')
     _require(query is None or selector is None and not initialize and not export)
     _require(selector is None or type(selector)is tuple and len(selector)==2 and all(type(v)is int and -(2**63)<=v<2**63 for v in selector))
     _require(not initialize or selector is None)

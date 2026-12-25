@@ -2,7 +2,7 @@
 """Separately pinned public Weft 0.4.56 and 0.4.59 distributions.
 
 The runtime index is created from one platform's official wheel and records
-every installed file. Historical 0.4.53 packet paths remain independent.
+every installed file.
 """
 from __future__ import annotations
 from dataclasses import dataclass

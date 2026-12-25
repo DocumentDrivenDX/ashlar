@@ -30,88 +30,6 @@ def _supported_page_compiler(value):
     return type(value) in (CurrentWeftDistribution, Weft056Distribution, Weft059Distribution) and value._verify()
 
 
-def _require_frozen_page_response(frozen,observed):
-    _require(type(frozen)is bytes and type(observed)is bytes and frozen==observed)
-
-
-def _require_frozen_grouped_artifact(compiled,record):
-    import hashlib
-    _require(type(compiled)is dict and type(record)is dict
-        and hashlib.sha256(compiled.get('requestBytes',b'')).hexdigest()==record.get('requestSha256')
-        and hashlib.sha256(compiled.get('responseBytes',b'')).hexdigest()==record.get('responseSha256')
-        and compiled.get('responseBytes')==compiled.get('recompiledBytes'))
-
-
-def _require_grouped_exact_rows(evidence,expected_rows):
-    """Check lexical carrier custody and the independent exact-value oracle."""
-    from ashlar.weft_decode import ExactScalar
-    _require(type(evidence)is dict and type(expected_rows)is list
-        and type(evidence.get('native_result'))is dict
-        and type(evidence['native_result'].get('rows'))is list
-        and type(evidence.get('decoded'))is list)
-    carriers=evidence['native_result']['rows'];decoded=evidence['decoded']
-    _require(len(carriers)==len(decoded))
-    values=[]
-    for carrier_row,decoded_row in zip(carriers,decoded):
-        _require(type(carrier_row)is list and type(decoded_row)is list
-            and len(carrier_row)==len(decoded_row))
-        value_row=[];original_row=[]
-        for carrier,scalar in zip(carrier_row,decoded_row):
-            _require(type(scalar)is ExactScalar and scalar.original==carrier)
-            value_row.append(scalar.value);original_row.append(scalar.original)
-        _require(original_row==carrier_row)
-        values.append(value_row)
-    _require(values==expected_rows)
-
-
-def _require_r02_ordinal1_vector(live_vector,pinned_vector,pinned_sha256):
-    """Refuse before SQL unless live scope pins the retained first publication."""
-    import hashlib
-    from .delta_custody import encoded
-    _require(type(live_vector)is dict and type(pinned_vector)is dict
-        and type(pinned_sha256)is str and len(pinned_sha256)==64
-        and hashlib.sha256((encoded(pinned_vector)+'\n').encode()).hexdigest()==pinned_sha256
-        and live_vector==pinned_vector)
-
-
-def _visible_page_rows(program,carrier_rows):
-    """Retain compiler carriers but compare SDK rows using visible outputs only."""
-    page=program.get('page')if type(program)is dict else None
-    visible=page.get('visibleOutputs')if type(page)is dict else None
-    key_outputs=page.get('keyOutputs')if type(page)is dict else None
-    _require(type(visible)is int and visible>0 and type(key_outputs)is list and len(key_outputs)>0
-        and type(carrier_rows)is list and all(type(row)is list and len(row)==visible+len(key_outputs)for row in carrier_rows))
-    return [list(row[:visible])for row in carrier_rows]
-
-
-@dataclass(frozen=True)
-class ConfiguredR02Weft053Selection:
-    """Private invocation data for the R02 packet runner; not CLI selectable."""
-    attempt_root:object
-    attempt_id:str
-    source_revision:str
-    prior_publication_source_revision:str
-    runner_sha256:str
-    gate_sha256:str
-    runtime:dict
-    oracle_sha256:str
-    def __post_init__(self):
-        from pathlib import Path
-        from types import MappingProxyType
-        valid_runtime=isinstance(self.runtime,(dict,MappingProxyType))
-        _require(isinstance(self.attempt_root,Path) and self.attempt_root.is_absolute()
-            and type(self.attempt_id)is str and len(self.attempt_id)==32
-            and all(c in '0123456789abcdef'for c in self.attempt_id)
-            and type(self.source_revision)is str and len(self.source_revision)==40
-            and type(self.prior_publication_source_revision)is str and len(self.prior_publication_source_revision)==40
-            and all(c in '0123456789abcdef'for c in self.source_revision+self.prior_publication_source_revision)
-            and type(self.runner_sha256)is str and len(self.runner_sha256)==64
-            and type(self.gate_sha256)is str and len(self.gate_sha256)==64
-            and valid_runtime and self.oracle_sha256=='f04f74668ac9adc46ac9928b01a4155ccad3aab6421cd297d018b7e45348aab0'
-        )
-        object.__setattr__(self,'runtime',MappingProxyType(dict(self.runtime)))
-
-
 @dataclass(frozen=True)
 class ConfiguredSdkPagesConfig:
     compiler:object
@@ -135,11 +53,9 @@ class ConfiguredSdkPagesConfig:
 
 
 class _Owner:
-    def __init__(self,scope,aliases,query,entry,request,runtime_guard,*,page_gate=None,
-                 expected_page1_artifact=None,allow_053=False):
+    def __init__(self,scope,aliases,query,entry,request,runtime_guard):
         _require(type(scope)is ConfiguredLocalRead and type(aliases)is ConfiguredQueryAliases and aliases.scope is scope and callable(runtime_guard))
         self.scope,self.aliases,self.query,self.entry,self.request=scope,aliases,query,entry,request
-        self.page_gate=page_gate;self.expected_page1_artifact=expected_page1_artifact;self.allow_053=allow_053
         self.context=scope.context;self.runtime_guard=runtime_guard;self.jars=tuple(map(str,runtime_guard()))
         _require(len(self.jars)==2)
         self.program=entry.artifact();self.original=entry.originals();self.original_request=encoded(request)
@@ -153,15 +69,9 @@ class _Owner:
         _require(len(self.token)<=65536)
         self.active=False;self.after=None;self.checked=None;self.retained=0;self.observations=[];self.frames=[]
         self.native_profile_verified=False
-        self.continuation_checked=None
     def current(self):
         self.scope.renew();self.aliases.renew()
-        if type(self.query.compiler) in (CurrentWeftDistribution, Weft056Distribution, Weft059Distribution):
-            _require(self.query.compiler._verify())
-        else:
-            from ashlar.weft_053_distribution import Weft053Distribution
-            _require(self.allow_053 and self.page_gate is not None
-                and type(self.query.compiler)is Weft053Distribution and self.query.compiler._verify())
+        _require(_supported_page_compiler(self.query.compiler))
         _require(tuple(map(str,self.runtime_guard()))==self.jars)
         spark=self.scope.transport.spark
         _require(spark.version=='4.2.0'and spark.sparkContext.master=='local[1]'
@@ -182,11 +92,6 @@ class _Owner:
         checked=json.loads(checked_raw)
         _require(checked.get('status')=='compiled'and checked['artifact']==artifact and checked['outputs']==self.program['outputs']
             and artifact['columns']==self.columns and artifact['logicalPlan']['pageKey']==self.key)
-        if self.after is None and self.expected_page1_artifact is not None:
-            _require(artifact==self.expected_page1_artifact)
-            _require_frozen_page_response(self.expected_page1_checked_response,checked_raw.encode())
-        if self.after is not None and self.page_gate is not None and self.page_gate.stage=='post-page1':
-            _require(self.continuation_checked==checked_raw.encode())
         self.checked=checked
     def verify_native_profile(self,profile,context):
         _require(self.active and context is self.context and profile==self.profile and profile['targetProfile']=='spark4.2.0-delta4.4.1-candidate'
@@ -233,16 +138,7 @@ class _Owner:
         _require(sql in allowed and parameters==slots)
         remaining=self.query.capture.maximum_total_cell_bytes-self.retained;_require(remaining>0)
         bounds=PathCaptureConfig(self.query.capture.maximum_rows,min(self.query.capture.maximum_cell_bytes,remaining),remaining)
-        def capture():return capture_string_frame(self.scope.transport.spark.sql(sql,args=parameters),config=bounds)
-        if self.allow_053:
-            gate=self.page_gate
-            _require(gate is not None and gate.consumed and gate.executing_name is not None)
-            if self.after is None:
-                _require(gate.stage=='pre-sql' and gate.executing_name=='backend02-page1')
-            else:
-                _require(gate.stage=='post-page1' and gate.executing_name=='backend02-continuation'
-                    and self.native_profile_verified)
-        observed=capture()
+        observed=capture_string_frame(self.scope.transport.spark.sql(sql,args=parameters),config=bounds)
         self.retained+=sum(len(v.encode())for r in observed['rows']for v in r if v is not None)
         self.frames.append({'sql_sha256':hashlib.sha256(sql.encode()).hexdigest(),'schema':observed['schema'],'rows':observed['rows']})
         return SQLResult([dict(zip((n for n,_ in observed['schema']),r))for r in observed['rows']],tuple(tuple(p)for p in observed['schema']))
@@ -288,125 +184,3 @@ def run_configured_sdk_pages(scope,transport,query,*,runtime_guard):
     scope.renew();scope.parity()
     return {'profile':'ashlar-configured-sdk-pages/0.1','sql':query.sql,'items':items,'pages':pages,'has_more':bool(pages and pages[-1]['has_more']),'program':json.loads(original),'evidence':observations,
         'qualification':'Provisional required STRING pages over an original configured graph publication; enclosing runtime cleanup required. No protected ACK or PostgreSQL/remote authority.'}
-
-
-class ConfiguredSdk053LiveSession:
-    """.53 SDK page owner usable only with the R02 two-stage review gate."""
-    def __init__(self,scope,transport,query,aliases,*,review_gate,runtime_guard,expected_continuation_after):
-        from ashlar.weft_053_distribution import Weft053Distribution
-        from umf_access.engine_catalog import EngineRead
-        _require(type(query)is ConfiguredSdkPagesConfig and type(query.compiler)is Weft053Distribution
-            and type(aliases)is ConfiguredQueryAliases and aliases.scope is scope
-            and callable(runtime_guard) and review_gate.stage=='pre-sql')
-        query.__post_init__();_require(query.compiler._verify())
-        selected_jars=tuple(map(str,runtime_guard()));_require(len(selected_jars)==2)
-        spark=scope.transport.spark
-        _require(spark.version=='4.2.0'and spark.sparkContext.master=='local[1]'
-            and spark.sparkContext._jvm.java.lang.System.getProperty('java.specification.version')=='21'
-            and spark.conf.get('spark.sql.ansi.enabled')=='true'and spark.conf.get('spark.sql.session.timeZone')=='UTC'
-            and spark.conf.get(PARAMETER_SUBSTITUTION_SETTING)=='true'
-            and set(spark.conf.get('spark.jars').split(','))==set(selected_jars))
-        from .configured_local_runtime_profile import verify_loaded_delta_class
-        verify_loaded_delta_class(spark,[__import__('pathlib').Path(p)for p in selected_jars])
-        self.scope,self.transport,self.query,self.aliases=scope,transport,query,aliases
-        self.review_gate=review_gate;self.expected_continuation_after=expected_continuation_after
-        values=query.parameters.model_dump(mode='python')
-        parameters={n:{'family':'string','value':v}for n,v in values.items()}
-        request=configured_typed_graph_sdk_request(scope.source.configuration,dict(scope.descriptor.raw),
-            scope.vector,scope.manifest_uuid,dict(aliases),query.sql,parameters,layout_sha256=LAYOUT_SHA256)
-        envelope={'version':'weft.engine-page/0.1','compiler':'ashlar-spark4-pages',
-            'request':request,'pageSize':query.page_size}
-        request_raw=encoded(envelope)
-        first=query.compiler.compile_engine_page_json(request_raw)
-        second=query.compiler.compile_engine_page_json(request_raw)
-        _require(type(first)is str and first==second and 0<len(first.encode())<=1048576)
-        self.page1_response=first.encode();self.page1_request=request_raw.encode()
-        self.entry=EngineRead.from_original(first,parameters=query.parameters_type,result=query.result_type)
-        program=json.loads(first);self.page1_artifact=program['artifact']
-        self.expected_page1_carrier_rows=configured_sdk_page_oracle(scope,request,program)(values,None)['rows'][:query.page_size]
-        self.expected_page1_rows=_visible_page_rows(program,self.expected_page1_carrier_rows)
-        self.owner=_Owner(scope,aliases,query,self.entry,request,runtime_guard,page_gate=review_gate,
-            expected_page1_artifact=self.page1_artifact,allow_053=True)
-        _require(self.owner.jars==selected_jars)
-        self.page1_checked_response=None
-        class Executor:
-            def query(_self,sql,parameters):return self.owner.query_frame(sql,parameters)
-        from ashlar.access import AshlarTarget
-        self.target=AshlarTarget(compiler=query.compiler,compiler_method='ashlar-spark4-pages',executor=Executor(),
-            backend=scope.backend,pins=self.owner,vector=scope.vector,policy=self.owner,context=scope.context,
-            binding_sha256=request['target']['bindingSha256'],
-            supported_profiles=['ashlar-delta/0.3'],
-            supported_revisions={scope.source.configuration.schema_alias:[scope.source.configuration.document_revision]},
-            platform=(('spark','4.2.0'),('delta','4.4.1')),
-            default_timeout=timedelta(seconds=query.timeout_seconds),deadline=self.owner.deadline,catalog_entries=(self.entry,))
-    def frozen_page1_artifact(self,continuation_after):
-        _require(continuation_after==self.expected_continuation_after)
-        _require(self.page1_checked_response is None)
-        checked=self.query.compiler.check_engine_page_json(self.entry.originals(),
-            encoded(self.entry.artifact()['request']),encoded(None))
-        parsed=json.loads(checked)
-        _require(parsed.get('status')=='compiled' and parsed.get('artifact')==self.page1_artifact)
-        self.page1_checked_response=checked.encode()
-        self.owner.expected_page1_checked_response=self.page1_checked_response
-        return {'request':self.page1_request,'response':self.page1_checked_response,
-            'programResponse':self.page1_response,
-            'expected':{'rows':self.expected_page1_rows,'carrierRows':self.expected_page1_carrier_rows,
-                'continuationAfter':continuation_after}}
-    def page(self,after=None):
-        # The page-1 read is one ordered operation in the pre-SQL review
-        # receipt.  A caller cannot use this .53 adapter as an ungated SQL
-        # route, even though the public .48 runner remains available.
-        if after is None:
-            _require(self.review_gate.stage=='pre-sql' and self.review_gate.consumed
-                and self.review_gate.approved and self.review_gate.executing_name=='backend02-page1')
-        else:
-            _require(self.review_gate.stage=='post-page1' and self.review_gate.prior_stage_sha is not None
-                and type(after.values)is tuple)
-        self.owner.current()
-        self.owner.after=None if after is None else tuple(after.values)
-        self.owner.retained=0;self.owner.checked=None;self.owner.frames=[]
-        if after is None:
-            # Give each native page operation a fresh timeout after review;
-            # reviewer wait is bounded by the separate process deadline.
-            return self.target.page(self.entry,self.query.parameters,after=None,
-                timeout=timedelta(seconds=self.query.timeout_seconds))
-        # Freeze the exact continuation check before page execution.  The gate
-        # then encloses the complete target.page call, including every SQL
-        # statement the SDK may issue for this page.
-        request=self.entry.artifact()['request']
-        checked_raw=self.query.compiler.check_engine_page_json(self.entry.originals(),
-            encoded(request),encoded(list(after.values)))
-        checked=json.loads(checked_raw)
-        _require(checked.get('status')=='compiled')
-        request_raw=encoded({'version':'weft.engine-page/0.1','compiler':'ashlar-spark4-pages',
-            'request':request,'pageSize':self.query.page_size}).encode()
-        after_raw=encoded(list(after.values))
-        expected=self.owner.oracle({n:v['value']for n,v in request['parameters'].items()},tuple(after.values))
-        self.owner.continuation_checked=checked_raw.encode()
-        self.review_gate.freeze({'backend02-continuation':{'request':request_raw,
-            'response':checked_raw.encode(),'expected':expected,'after':after_raw}})
-        def execute_page2():
-            return self.target.page(self.entry,self.query.parameters,after=after,
-                timeout=timedelta(seconds=self.query.timeout_seconds))
-        return self.review_gate.execute_after_review(self.review_gate.root/'post-page1-review.json',
-            lambda run:run('backend02-continuation',execute_page2))
-
-
-def _r02_review_deadline(runtime,*,stage='pre-sql',now=None):
-    """Return the stage-specific review deadline under the worker close budget."""
-    now=time.monotonic() if now is None else now
-    deadline_key={'pre-sql':'preSqlReviewDeadlineMonotonic','post-page1':'postPage1ReviewDeadlineMonotonic'}.get(stage)
-    _require(deadline_key is not None)
-    review_deadline=runtime.get(deadline_key);process_deadline=runtime.get('wholeProcessDeadlineMonotonic')
-    post_deadline=runtime.get('postPage1ReviewDeadlineMonotonic')
-    _require(type(review_deadline)is float and type(process_deadline)is float and type(post_deadline)is float
-        and type(now)is float and now<review_deadline<=process_deadline-40)
-    if stage=='pre-sql':
-        _require(review_deadline-now<=155 and post_deadline-review_deadline>=100
-            and post_deadline<=process_deadline-80)
-        stage_deadline=review_deadline
-    else:
-        _require(review_deadline<=process_deadline-80)
-        stage_deadline=min(review_deadline,now+90)
-    _require(now<stage_deadline)
-    return stage_deadline,max(1,int(stage_deadline-now))
