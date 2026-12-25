@@ -16,7 +16,7 @@ from .configured_local_publication import ConfiguredLocalPublicationDriver,ROLES
 from .managed_carriers import load_managed_carriers
 from .supply_chain_native import PrivateFiniteLease
 from .configured_local_runtime_profile import attest as attest_runtime,PARAMETER_SUBSTITUTION_SETTING,verify_loaded_delta_class
-from .delta_custody import LocalDeltaTransport,DeltaTarget,operation_capacity,encoded
+from .delta_custody import LocalDeltaTransport,DeltaTarget,operation_capacity,encoded,refuse_retired_installation_profile
 from .driver import PrivatePolicy
 from .evolution_cli import InvocationFile
 from .evolution_producer import snapshot
@@ -58,9 +58,6 @@ class ConfiguredLocalRuntimeConfig:
     installation_sha256:Optional[str]
     jar_inventory:Optional[Mapping]=None
     carrier_profile:str='ashlar-delta/0.3'
-    sdk058_admission:object=None
-    sdk010_admission:object=None
-    sdk0101_admission:object=None
     def __post_init__(self):
         for path in (self.installation,self.output,self.jars,self.java_home):_path(path)
         _require(type(self.admission)is ConfiguredSourceAdmissionConfig);self.admission.__post_init__()
@@ -77,22 +74,6 @@ class ConfiguredLocalRuntimeConfig:
         _require(type(self.stream)is str and 0<len(self.stream.encode())<=1024 and '\0'not in self.stream)
         _require(type(self.installation_id)is str and re.fullmatch('[A-Za-z0-9][A-Za-z0-9:_-]{0,127}',self.installation_id)is not None)
         _require(type(self.carrier_profile)is str and self.carrier_profile in CONFIGURED_LOCAL_CARRIERS)
-        _require(self.sdk058_admission is None or self.carrier_profile=='ashlar-delta/0.4-xxhash64')
-        _require(self.sdk010_admission is None or self.carrier_profile=='ashlar-delta/0.4-xxhash64')
-        _require(self.sdk0101_admission is None or self.carrier_profile=='ashlar-delta/0.4-xxhash64')
-        if self.sdk0101_admission is not None:
-            from .typed_graph_admission_sdk0101 import TypedGraphSdk0101AdmissionConfig
-            _require(type(self.sdk0101_admission) is TypedGraphSdk0101AdmissionConfig)
-            self.sdk0101_admission.__post_init__()
-        _require(sum((self.sdk058_admission is not None,self.sdk010_admission is not None,self.sdk0101_admission is not None))<=1)
-        if self.sdk058_admission is not None:
-            from .typed_graph_sdk058_admission import TypedGraphSdk058AdmissionConfig
-            _require(type(self.sdk058_admission)is TypedGraphSdk058AdmissionConfig)
-            self.sdk058_admission.__post_init__()
-        if self.sdk010_admission is not None:
-            from .typed_graph_sdk010_admission import TypedGraphSdk010AdmissionConfig
-            _require(type(self.sdk010_admission)is TypedGraphSdk010AdmissionConfig)
-            self.sdk010_admission.__post_init__()
         token=self.materialization_clock_us
         _require(type(token)is str and re.fullmatch('0|[1-9][0-9]{0,18}',token)is not None and int(token)<2**63)
         try:datetime.datetime(1970,1,1,tzinfo=datetime.timezone.utc)+datetime.timedelta(microseconds=int(token))
@@ -101,17 +82,6 @@ class ConfiguredLocalRuntimeConfig:
         object.__setattr__(self,'operation_capacity',operation_capacity(self.operation_capacity))
         protected_paths=[self.admission.configuration,self.admission.producer.source,
             self.admission.producer.bun,self.admission.producer.git,self.jars,self.java_home]
-        if self.sdk058_admission is not None:
-            protected_paths.extend((self.sdk058_admission.node,self.sdk058_admission.sdk_package_root,
-                self.sdk058_admission.sdk_archive,self.sdk058_admission.producer_closure,
-                self.sdk058_admission.producer_receipt,self.sdk058_admission.install_custody,
-                self.sdk058_admission.source_admission_manifest))
-        if self.sdk010_admission is not None:
-            from .typed_graph_sdk010_admission import (
-                SDK010_ADMISSION_MANIFEST_PATH, SDK010_CHECKER_PATH)
-            protected_paths.extend((self.sdk010_admission.node,self.sdk010_admission.sdk_package_root,
-                self.sdk010_admission.sdk_archive,SDK010_CHECKER_PATH,
-                SDK010_ADMISSION_MANIFEST_PATH))
         for path in (self.installation,self.output):
             for original in protected_paths:
                 _require(path!=original and path not in original.parents and original not in path.parents)
@@ -131,17 +101,17 @@ def _runtime(config):
     _,_,jars=attest_runtime(config)
     return jars
 
-def open_configured_local_spark(config,jars,warehouse,*,app_name='Ashlar configured-local Delta publication',driver_memory='512m'):
+def open_configured_local_spark(config,jars,warehouse,*,app_name='Ashlar configured-local Delta publication'):
     """Open the attested configured-local Spark session with an explicit warehouse."""
     selected=_runtime(config);_require(type(jars)in (list,tuple)and list(jars)==selected)
     _require(isinstance(warehouse,Path) and warehouse.is_absolute() and warehouse.resolve()==warehouse)
-    _require(type(app_name)is str and 0<len(app_name)<=128 and driver_memory in ('512m','2g'))
+    _require(type(app_name)is str and 0<len(app_name)<=128)
     from pyspark import SparkContext
     from pyspark.sql import SparkSession
     _require(SparkSession.getActiveSession()is None and getattr(SparkSession,'_instantiatedSession',None)is None)
     _require(getattr(SparkContext,'_active_spark_context',None)is None)
     return (SparkSession.builder.master('local[1]').appName(app_name)
-        .config('spark.driver.memory',driver_memory).config('spark.ui.enabled','false').config('spark.sql.shuffle.partitions','1')
+        .config('spark.driver.memory','512m').config('spark.ui.enabled','false').config('spark.sql.shuffle.partitions','1')
         .config('spark.databricks.delta.snapshotPartitions','1').config('spark.sql.session.timeZone','UTC')
         .config(PARAMETER_SUBSTITUTION_SETTING,'true')
         .config('spark.sql.ansi.enabled','true').config('spark.sql.decimalOperations.allowPrecisionLoss','false')
@@ -150,21 +120,14 @@ def open_configured_local_spark(config,jars,warehouse,*,app_name='Ashlar configu
         .config('spark.sql.warehouse.dir',str(warehouse)).getOrCreate())
 
 
-def open_finite_spark(config,jars,*,r02=False):
-    """Open the bounded local runtime; only the private R02 continuation gets 2 GiB."""
-    _require(type(r02)is bool)
-    return open_configured_local_spark(config,jars,config.output/'warehouse',
-        app_name='Ashlar R02 Weft 0.53 continuation' if r02 else 'Ashlar configured-local Delta publication',
-        driver_memory='2g' if r02 else '512m')
+def open_finite_spark(config,jars):
+    """Open the bounded local runtime."""
+    return open_configured_local_spark(config,jars,config.output/'warehouse')
 
 
-def verify_driver_memory(spark,*,r02):
-    """Check Spark's selected heap setting and the live R02 JVM heap size."""
-    expected='2g' if r02 else '512m'
-    _require(spark.conf.get('spark.driver.memory')==expected)
-    if r02:
-        actual=int(spark.sparkContext._jvm.java.lang.Runtime.getRuntime().maxMemory())
-        _require(1792*1024*1024<=actual<=2304*1024*1024)
+def verify_driver_memory(spark):
+    """Check Spark's selected heap setting."""
+    _require(spark.conf.get('spark.driver.memory')=='512m')
 
 
 def _fields(carrier_profile='ashlar-delta/0.3'):
@@ -194,21 +157,11 @@ def _create_configured_xxhash64_tables(spark,installation,tables,creator):
     base_profile_keys={'profile','physical_profile','lookup_hash_profile','generated_carriers_sha256','umf_revision',
         'local_realization','umf_realization_profile','umf_candidate_commit','umf_realization_manifest_sha256',
         'umf_bridge_sha256','umf_build_inputs_sha256','writer_settings','roles'}
-    sdk058=type(profile)is dict and profile.get('profile')=='ashlar-local-current-installation-profile/0.2'
-    sdk010=type(profile)is dict and profile.get('profile')=='ashlar-local-current-installation-profile/0.3'
-    sdk0101=type(profile)is dict and profile.get('profile')=='ashlar-local-current-installation-profile/0.4'
-    sdk058_keys={'source_policy_revision','umf_selected_tag_commit','umf_source_tree','umf_archive_sha256'}
-    sdk010_keys={'source_policy_revision','umf_selected_tag_commit','umf_archive_sha256','umf_source_policy_sha256'}
-    sdk0101_keys=sdk010_keys|{'typed_graph_source_revision'}
-    expected_keys=(base_profile_keys|sdk058_keys if sdk058 else base_profile_keys|sdk0101_keys if sdk0101 else base_profile_keys|sdk010_keys if sdk010 else base_profile_keys)
-    _require(type(profile)is dict and set(profile)==expected_keys
-        and profile.get('profile')==('ashlar-local-current-installation-profile/0.2' if sdk058 else 'ashlar-local-current-installation-profile/0.3' if sdk010 else 'ashlar-local-current-installation-profile/0.4' if sdk0101 else 'ashlar-local-current-installation-profile/0.1')
+    _require(type(profile)is dict and set(profile)==base_profile_keys
+        and profile.get('profile')=='ashlar-local-current-installation-profile/0.1'
         and profile.get('physical_profile')=='ashlar-delta/0.4-xxhash64'
         and profile.get('lookup_hash_profile')=='spark-xxhash64-typed-key/0.1'
         and type(profile.get('roles'))is dict and set(profile['roles'])==set(tables))
-    if sdk058 or sdk010 or sdk0101:
-        from .configured_local_delta4_publication import _valid_installation_profile_identity
-        _require(_valid_installation_profile_identity(profile))
     _require(type(created)is list and len(created)==6
         and {target.table for target in created}==set(tables.values())
         and len({target.uuid for target in created})==6)
@@ -230,15 +183,6 @@ def _scope(config,source):
             'configuration_sha256':hashlib.sha256(source.configuration_file.raw).hexdigest(),'source_sha256':hashlib.sha256(source.original_source).hexdigest(),
             'model_sha256':source.configuration.model_sha256,'operation_capacity':None if config.operation_capacity is None else dict(config.operation_capacity)}
     if config.carrier_profile!='ashlar-delta/0.3':scope['physical_profile']=config.carrier_profile
-    if config.sdk058_admission is not None:
-        from .typed_graph_sdk058_admission import SDK058_PRODUCER_REVISION
-        scope['typed_graph_policy_revision']=SDK058_PRODUCER_REVISION
-    if config.sdk010_admission is not None:
-        from .typed_graph_sdk010_admission import SDK010_PRODUCER_REVISION
-        scope['typed_graph_policy_revision']=SDK010_PRODUCER_REVISION
-    if config.sdk0101_admission is not None:
-        from ashlar.typed_graph_source_sdk0101 import GRAPH_CHECK_PIN
-        scope['typed_graph_policy_revision']=GRAPH_CHECK_PIN
     return scope
 
 
@@ -313,9 +257,6 @@ class ConfiguredLocalAdmission:
 def _run(config,ordinal,*,selector=None,query=None,export=False):
     _require(type(config)is ConfiguredLocalRuntimeConfig);config.__post_init__()
     initialize=ordinal is None
-    _require(config.sdk058_admission is None or initialize)
-    _require(config.sdk010_admission is None or initialize)
-    _require(config.sdk0101_admission is None or initialize)
     jars=_runtime(config)
     # The .4 installer is separately versioned and intentionally has no
     # continuation, publication, read, or query route until those consumers
@@ -326,7 +267,6 @@ def _run(config,ordinal,*,selector=None,query=None,export=False):
         from .configured_local_query import ConfiguredLocalQueryConfig
         from .configured_sdk_pages import ConfiguredSdkPagesConfig
         _require(type(query)in (ConfiguredLocalQueryConfig,ConfiguredSdkPagesConfig));query.__post_init__()
-    _require(query is None or type(query.compiler).__name__!='Weft053Distribution')
     _require(query is None or selector is None and not initialize and not export)
     _require(selector is None or type(selector)is tuple and len(selector)==2 and all(type(v)is int and -(2**63)<=v<2**63 for v in selector))
     _require(not initialize or selector is None)
@@ -342,14 +282,7 @@ def _run(config,ordinal,*,selector=None,query=None,export=False):
         if initialize:config.installation.mkdir(mode=0o700)
         lease=PrivateFiniteLease(config.installation,create=initialize)
         context=object()
-        if config.sdk058_admission is None and config.sdk010_admission is None and config.sdk0101_admission is None:
-            source_manager=open_configured_local_source(config.admission,stream=config.stream,context=context)
-        elif config.sdk058_admission is not None:
-            source_manager=open_configured_local_source(config.admission,stream=config.stream,context=context,sdk058_admission=config.sdk058_admission)
-        elif config.sdk010_admission is not None:
-            source_manager=open_configured_local_source(config.admission,stream=config.stream,context=context,sdk010_admission=config.sdk010_admission)
-        else:
-            source_manager=open_configured_local_source(config.admission,stream=config.stream,context=context,sdk0101_admission=config.sdk0101_admission)
+        source_manager=open_configured_local_source(config.admission,stream=config.stream,context=context)
         source=source_manager.__enter__()
         _require(not export or source.graph)
         if query is not None:_require(type(query)is not ConfiguredSdkPagesConfig or source.graph)
@@ -361,7 +294,7 @@ def _run(config,ordinal,*,selector=None,query=None,export=False):
         spark=open_finite_spark(config,jars)
         _require(spark.sparkContext.master=='local[1]'and spark.conf.get('spark.sql.session.timeZone')=='UTC'
             and spark.conf.get(PARAMETER_SUBSTITUTION_SETTING)=='true')
-        verify_driver_memory(spark,r02=False)
+        verify_driver_memory(spark)
         _require(spark.version=='4.2.0' and spark.sparkContext._jvm.java.lang.System.getProperty('java.specification.version')=='21')
         _require(spark.conf.get('spark.jars')==','.join(str(p)for p in jars))
         verify_loaded_delta_class(spark,jars)
@@ -369,18 +302,9 @@ def _run(config,ordinal,*,selector=None,query=None,export=False):
         if initialize:
             carrier_profile_record=None
             if config.carrier_profile=='ashlar-delta/0.4-xxhash64':
-                from .local_current_carrier_profile import (
-                    create_local_current_xxhash64_tables,
-                    create_local_current_xxhash64_sdk058_tables,
-                    create_local_current_xxhash64_sdk010_tables,
-                    create_local_current_xxhash64_sdk0101_tables,
-                )
-                creator=(create_local_current_xxhash64_sdk058_tables if config.sdk058_admission is not None
-                         else create_local_current_xxhash64_sdk010_tables if config.sdk010_admission is not None
-                         else create_local_current_xxhash64_sdk0101_tables if config.sdk0101_admission is not None
-                         else create_local_current_xxhash64_tables)
+                from .local_current_carrier_profile import create_local_current_xxhash64_tables
                 targets,carrier_profile_record,_=_create_configured_xxhash64_tables(
-                    spark,config.installation,tables,creator)
+                    spark,config.installation,tables,create_local_current_xxhash64_tables)
                 carrier_profile_bytes=(encoded(carrier_profile_record)+'\n').encode()
                 _write(config.installation/'carrier-profile.json',carrier_profile_bytes)
                 carrier_profile_file=InvocationFile.read(config.installation/'carrier-profile.json',65536)
@@ -477,15 +401,6 @@ def initialize_configured_local(config):return _run(config,None)
 def publish_configured_local(config,*,ordinal):return _run(config,ordinal)
 
 
-def _delta4_source_configuration(config,source):
-    if (config.sdk058_admission is not None or config.sdk010_admission is not None
-            or getattr(config,'sdk0101_admission',None) is not None):
-        base=getattr(source.configuration,'base',None)
-        _require(base is not None)
-        return base
-    return source.configuration
-
-
 def run_configured_local_delta4_transaction1(config):
     """Run only the frozen typed-graph transaction 1 on an existing `.4` install.
 
@@ -527,22 +442,10 @@ def run_configured_local_delta4_transaction1(config):
              == registry.get('carrier_profile_sha256')
              and carrier_file.raw.endswith(b'\n'))
     installation_profile = json.loads(carrier_file.raw)
+    refuse_retired_installation_profile(installation_profile)
     _require(type(installation_profile) is dict
-             and installation_profile.get('profile') in (
-                'ashlar-local-current-installation-profile/0.1',
-                'ashlar-local-current-installation-profile/0.2',
-                'ashlar-local-current-installation-profile/0.3',
-                'ashlar-local-current-installation-profile/0.4')
+             and installation_profile.get('profile') == 'ashlar-local-current-installation-profile/0.1'
              and installation_profile.get('physical_profile') == config.carrier_profile)
-    selected_profile = installation_profile['profile']
-    _require((selected_profile == 'ashlar-local-current-installation-profile/0.3'
-              and config.sdk010_admission is not None and config.sdk058_admission is None and config.sdk0101_admission is None)
-             or (selected_profile == 'ashlar-local-current-installation-profile/0.2'
-                 and config.sdk058_admission is not None and config.sdk010_admission is None)
-             or (selected_profile == 'ashlar-local-current-installation-profile/0.4'
-                 and config.sdk0101_admission is not None and config.sdk010_admission is None and config.sdk058_admission is None)
-             or (selected_profile == 'ashlar-local-current-installation-profile/0.1'
-                 and config.sdk010_admission is None and config.sdk058_admission is None and config.sdk0101_admission is None))
     config.output.mkdir(mode=0o700)
 
     lease = spark = transport = source = admission = None
@@ -552,20 +455,8 @@ def run_configured_local_delta4_transaction1(config):
     try:
         lease = PrivateFiniteLease(config.installation, create=False)
         context = object()
-        if config.sdk010_admission is not None:
-            source_manager = open_configured_local_source(
-                config.admission, stream=config.stream, context=context,
-                sdk010_admission=config.sdk010_admission)
-        elif config.sdk058_admission is not None:
-            source_manager = open_configured_local_source(
-                config.admission, stream=config.stream, context=context,
-                sdk058_admission=config.sdk058_admission)
-        elif config.sdk0101_admission is not None:
-            source_manager = open_configured_local_source(
-                config.admission, stream=config.stream, context=context, sdk0101_admission=config.sdk0101_admission)
-        else:
-            source_manager = open_configured_local_source(
-                config.admission, stream=config.stream, context=context)
+        source_manager = open_configured_local_source(
+            config.admission, stream=config.stream, context=context)
         source = source_manager.__enter__()
         _require(source.graph)
         scope = _scope(config, source)
@@ -605,7 +496,7 @@ def run_configured_local_delta4_transaction1(config):
         _require(spark.sparkContext.master == 'local[1]'
                  and spark.conf.get('spark.sql.session.timeZone') == 'UTC'
                  and spark.conf.get(PARAMETER_SUBSTITUTION_SETTING) == 'true')
-        verify_driver_memory(spark, r02=False)
+        verify_driver_memory(spark)
         _require(spark.version == '4.2.0'
                  and spark.sparkContext._jvm.java.lang.System.getProperty(
                      'java.specification.version') == '21'
@@ -616,14 +507,6 @@ def run_configured_local_delta4_transaction1(config):
         # Spark session, so apply the UMF setting here before admission checks
         # the session; admission and close only verify it and never repair drift.
         apply_local_writer_settings(spark)
-        if installation_profile.get('profile') in (
-                'ashlar-local-current-installation-profile/0.2',
-                'ashlar-local-current-installation-profile/0.3',
-                'ashlar-local-current-installation-profile/0.4'):
-            from .local_current_carrier_profile import verify_local_current_profile
-            verify_local_current_profile(spark, installation_profile, tuple(
-                DeltaTarget(item['table'],Path(item['path']),item['uuid'])
-                for item in registry['targets']), config.carrier_profile)
 
         policy = PrivatePolicy(context, tuple(targets))
         admission = ConfiguredLocalAdmission(
@@ -635,9 +518,8 @@ def run_configured_local_delta4_transaction1(config):
             installation_profile=installation_profile)
         policy.initializing = False
 
-        source_configuration=_delta4_source_configuration(config,source)
         plan = plan_configured_local_delta4_transaction1(
-            source_configuration, stream=config.stream,
+            source.configuration, stream=config.stream,
             materialized_at_us=config.materialization_clock_us)
         request = source.spec(1, context).request()
         _require(plan.batch_id == 'typed-graph-1' and plan.request == request)

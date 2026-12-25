@@ -534,38 +534,6 @@
       "removal_trigger": "Replace this exact src/ashlar_host/configured_local_delta4_publication.py -> ashlar_host.managed_source_oracle._original_inventory private helper edge with an owner-reviewed public contract; remove only this entry in the same change."
     },
     {
-      "source": "src/ashlar_host/configured_local_runtime.py",
-      "target": "ashlar_host.configured_local_delta4_publication",
-      "symbol": "_valid_installation_profile_identity",
-      "reason": "private-cross-module",
-      "owner": "ashlar_host.configured_local_delta4_publication issuer/helper boundary owner",
-      "removal_trigger": "Replace this exact src/ashlar_host/configured_local_runtime.py -> ashlar_host.configured_local_delta4_publication._valid_installation_profile_identity private helper edge with an owner-reviewed public contract; remove only this entry in the same change."
-    },
-    {
-      "source": "src/ashlar_host/configured_source_local.py",
-      "target": "ashlar_host.typed_graph_admission_sdk0101",
-      "symbol": "_custody",
-      "reason": "private-cross-module",
-      "owner": "ashlar_host.typed_graph_admission_sdk0101 issuer/helper boundary owner",
-      "removal_trigger": "Replace this exact src/ashlar_host/configured_source_local.py -> ashlar_host.typed_graph_admission_sdk0101._custody private helper edge with an owner-reviewed public contract; remove only this entry in the same change."
-    },
-    {
-      "source": "src/ashlar_host/configured_source_local.py",
-      "target": "ashlar_host.typed_graph_sdk010_admission",
-      "symbol": "_custody",
-      "reason": "private-cross-module",
-      "owner": "ashlar_host.typed_graph_sdk010_admission issuer/helper boundary owner",
-      "removal_trigger": "Replace this exact src/ashlar_host/configured_source_local.py -> ashlar_host.typed_graph_sdk010_admission._custody private helper edge with an owner-reviewed public contract; remove only this entry in the same change."
-    },
-    {
-      "source": "src/ashlar_host/configured_source_local.py",
-      "target": "ashlar_host.typed_graph_sdk058_admission",
-      "symbol": "_custody",
-      "reason": "private-cross-module",
-      "owner": "ashlar_host.typed_graph_sdk058_admission issuer/helper boundary owner",
-      "removal_trigger": "Replace this exact src/ashlar_host/configured_source_local.py -> ashlar_host.typed_graph_sdk058_admission._custody private helper edge with an owner-reviewed public contract; remove only this entry in the same change."
-    },
-    {
       "source": "src/ashlar_host/delta_custody.py",
       "target": "ashlar_host.configured_local_delta4_publication",
       "symbol": "_delta4_profile_role",
@@ -740,38 +708,6 @@
       "reason": "private-cross-module",
       "owner": "ashlar_host.truss_source_custody_selection issuer/helper boundary owner",
       "removal_trigger": "Replace this exact src/ashlar_host/truss_note_publication.py -> ashlar_host.truss_source_custody_selection._mint_expected_native_post_state private helper edge with an owner-reviewed public contract; remove only this entry in the same change."
-    },
-    {
-      "source": "src/ashlar_host/typed_graph_sdk010_admission.py",
-      "target": "ashlar_host.typed_graph_admission",
-      "symbol": "_KEYS",
-      "reason": "private-cross-module",
-      "owner": "ashlar_host.typed_graph_admission issuer/helper boundary owner",
-      "removal_trigger": "Replace this exact src/ashlar_host/typed_graph_sdk010_admission.py -> ashlar_host.typed_graph_admission._KEYS private helper edge with an owner-reviewed public contract; remove only this entry in the same change."
-    },
-    {
-      "source": "src/ashlar_host/typed_graph_sdk010_admission.py",
-      "target": "ashlar_host.typed_graph_admission",
-      "symbol": "_source_bytes",
-      "reason": "private-cross-module",
-      "owner": "ashlar_host.typed_graph_admission issuer/helper boundary owner",
-      "removal_trigger": "Replace this exact src/ashlar_host/typed_graph_sdk010_admission.py -> ashlar_host.typed_graph_admission._source_bytes private helper edge with an owner-reviewed public contract; remove only this entry in the same change."
-    },
-    {
-      "source": "src/ashlar_host/typed_graph_sdk058_admission.py",
-      "target": "ashlar_host.typed_graph_admission",
-      "symbol": "_KEYS",
-      "reason": "private-cross-module",
-      "owner": "ashlar_host.typed_graph_admission issuer/helper boundary owner",
-      "removal_trigger": "Replace this exact src/ashlar_host/typed_graph_sdk058_admission.py -> ashlar_host.typed_graph_admission._KEYS private helper edge with an owner-reviewed public contract; remove only this entry in the same change."
-    },
-    {
-      "source": "src/ashlar_host/typed_graph_sdk058_admission.py",
-      "target": "ashlar_host.typed_graph_admission",
-      "symbol": "_source_bytes",
-      "reason": "private-cross-module",
-      "owner": "ashlar_host.typed_graph_admission issuer/helper boundary owner",
-      "removal_trigger": "Replace this exact src/ashlar_host/typed_graph_sdk058_admission.py -> ashlar_host.typed_graph_admission._source_bytes private helper edge with an owner-reviewed public contract; remove only this entry in the same change."
     },
     {
       "source": "tools/journaled_attempts.py",

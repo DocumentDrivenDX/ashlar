@@ -1,18 +1,17 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Inert Spark metadata ports and actual private lease/source lifecycle only."""
 from dataclasses import replace
-from contextlib import contextmanager
+from contextlib import closing,contextmanager,redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 import sqlite3
-import hashlib,json,tempfile,unittest,uuid
+import hashlib,io,json,tempfile,unittest,uuid
 from types import MappingProxyType
 from unittest.mock import patch,MagicMock
 import test_configured_source_admission as fixtures
-from ashlar_host.configured_local_runtime import ConfiguredLocalRuntimeConfig,ConfiguredLocalAdmission,initialize_configured_local,publish_configured_local,read_configured_local,run_configured_local_delta4_transaction1,_delta4_source_configuration,_fields
-from ashlar_host.typed_graph_sdk058_admission import TypedGraphSdk058AdmissionConfig
-from ashlar_host.typed_graph_sdk010_admission import TypedGraphSdk010AdmissionConfig
-from ashlar_host.delta_custody import DeltaTarget
+from ashlar.cli import main
+from ashlar_host.configured_local_runtime import ConfiguredLocalRuntimeConfig,ConfiguredLocalAdmission,initialize_configured_local,publish_configured_local,read_configured_local,run_configured_local_delta4_transaction1,_fields
+from ashlar_host.delta_custody import DeltaTarget,LocalDeltaTransport
 
 class Row(dict):
     def asDict(self,recursive=False):return dict(self)
@@ -40,20 +39,6 @@ class Spark:
     def stop(self):self.closed=True
 
 class Tests(unittest.TestCase):
-    def test_sdk058_runtime_config_refuses_unqualified_reader_and_publish_routes_pre_runtime(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory).resolve();root.chmod(0o700)
-            config=self.config(root)
-            sdk=TypedGraphSdk058AdmissionConfig(
-                node=root/'node',sdk_package_root=root/'sdk',sdk_archive=root/'sdk.tgz',
-                producer_closure=root/'closure.json',producer_receipt=root/'producer.json',
-                install_custody=root/'install.json',source_admission_manifest=root/'manifest.json')
-            selected=replace(config,carrier_profile='ashlar-delta/0.4-xxhash64',
-                installation_sha256='0'*64,sdk058_admission=sdk)
-            with patch('ashlar_host.configured_local_runtime._runtime') as runtime:
-                with self.assertRaises(ValueError):publish_configured_local(selected,ordinal=1)
-            runtime.assert_not_called()
-
     def config(self,root,carrier_profile='ashlar-delta/0.3'):
         admission=fixtures.Tests().fixture(root)
         output=root/'output';admission=replace(admission,output=output/'admission')
@@ -165,100 +150,40 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):run_configured_local_delta4_transaction1(config)
             self.assertFalse(config.output.exists())
 
-    def _sdk010_transaction1_registry(self,root,*,admission=True):
-        config=self.config(root,'ashlar-delta/0.4-xxhash64')
-        sdk=TypedGraphSdk010AdmissionConfig(root/'node',root/'sdk',root/'sdk.tgz') if admission else None
-        config=replace(config,sdk010_admission=sdk)
-        roles=('object_current','edge_current','tombstone','whole_source_history','attempts','manifest')
-        config.installation.mkdir(mode=0o700)
-        for role in roles:(config.installation/role).mkdir(mode=0o700)
-        columns={role:() for role in roles};scope={'pinned':'sdk010-source-scope'}
-        targets=[{'table':'local.configured.'+role,'path':str(config.installation/role),
-                  'uuid':str(uuid.uuid5(uuid.NAMESPACE_URL,'sdk010-'+role))}for role in roles]
-        carrier={'profile':'ashlar-local-current-installation-profile/0.3',
-            'physical_profile':'ashlar-delta/0.4-xxhash64',
-            'roles':{role:{'carrier_role':{'attempts':'publication_attempt_phase','manifest':'publication_manifest'}.get(role,role),
-                'uuid':targets[index]['uuid']}for index,role in enumerate(roles)}}
-        carrier_raw=(json.dumps(carrier,separators=(',',':'))+'\n').encode()
-        registry={'profile':'ashlar-configured-local-installation/0.3','scope':scope,'targets':targets,
-            'columns':{role:[] for role in roles},'runtime_identity':{'profile':'runtime','python':'3.12'},
-            'physical_profile':'ashlar-delta/0.4-xxhash64',
-            'carrier_profile_sha256':hashlib.sha256(carrier_raw).hexdigest()}
-        registry_raw=json.dumps(registry,separators=(',',':')).encode()
-        registry_file=SimpleNamespace(raw=registry_raw,renew=lambda _limit:None)
-        carrier_file=SimpleNamespace(raw=carrier_raw,renew=lambda _limit:None)
-        return replace(config,installation_sha256=hashlib.sha256(registry_raw).hexdigest()),registry_file,carrier_file
-
-    def test_delta4_transaction1_selects_sdk010_source_before_spark(self):
-        with tempfile.TemporaryDirectory()as directory:
-            root=Path(directory).resolve();root.chmod(0o700)
-            config,registry_file,carrier_file=self._sdk010_transaction1_registry(root)
-            columns={role:()for role in ('object_current','edge_current','tombstone','whole_source_history','attempts','manifest')}
-            events=[];source=SimpleNamespace(graph=True,configuration=SimpleNamespace(base=object()))
-            class SourceManager:
-                def __enter__(self):events.append('source-open');return source
-                def __exit__(self,*_args):events.append('source-close')
-            def source_open(_admission,*,stream,context,sdk010_admission=None):
-                self.assertIs(sdk010_admission,config.sdk010_admission);events.append('sdk010-selected')
-                return SourceManager()
-            def spark_open(*_args,**_kwargs):events.append('spark-open');raise RuntimeError('stop-before-spark-work')
-            with (patch('ashlar_host.configured_local_runtime._runtime',return_value=[]),
-                  patch('ashlar_host.configured_local_runtime.InvocationFile.read',side_effect=[registry_file,carrier_file]),
-                  patch('ashlar_host.configured_local_runtime._scope',return_value={'pinned':'sdk010-source-scope'}),
-                  patch('ashlar_host.configured_local_runtime._columns',return_value=columns),
-                  patch('ashlar_host.configured_local_runtime.attest_runtime',return_value=('runtime',{'python':'3.12'},[])),
-                  patch('ashlar_host.configured_local_runtime.open_configured_local_source',side_effect=source_open),
-                  patch('ashlar_host.configured_local_runtime.open_finite_spark',side_effect=spark_open),
-                  patch('ashlar_host.configured_local_runtime.PrivateFiniteLease',return_value=SimpleNamespace(renew=lambda:events.append('lease-renew'),close=lambda:events.append('lease-close')))):
-                with self.assertRaisesRegex(RuntimeError,'stop-before-spark-work'):
+    def test_installation_with_a_retired_profile_is_refused_by_name(self):
+        for name in ('ashlar-local-current-installation-profile/0.2','ashlar-local-current-installation-profile/0.3',
+                     'ashlar-local-current-installation-profile/0.4'):
+            with self.subTest(name=name),tempfile.TemporaryDirectory()as directory:
+                root=Path(directory).resolve();root.chmod(0o700)
+                config=self.config(root,'ashlar-delta/0.4-xxhash64');config.installation.mkdir(mode=0o700)
+                profile={'profile':name,'physical_profile':'ashlar-delta/0.4-xxhash64'}
+                carrier=(json.dumps(profile)+'\n').encode()
+                registry=json.dumps({'carrier_profile_sha256':hashlib.sha256(carrier).hexdigest()}).encode()
+                (config.installation/'carrier-profile.json').write_bytes(carrier)
+                (config.installation/'installation.json').write_bytes(registry)
+                config=replace(config,installation_sha256=hashlib.sha256(registry).hexdigest())
+                refusal=name+'.*Ashlar 0.1.0 was the last version that opens it'
+                with patch('ashlar_host.configured_local_runtime._runtime',return_value=[]),self.assertRaisesRegex(ValueError,refusal):
                     run_configured_local_delta4_transaction1(config)
-            self.assertLess(events.index('sdk010-selected'),events.index('spark-open'))
-            self.assertIn('source-close',events);self.assertIn('lease-close',events)
-
-    def test_delta4_transaction1_sdk010_profile_refuses_missing_source_admission_before_source_or_spark(self):
-        with tempfile.TemporaryDirectory()as directory:
-            root=Path(directory).resolve();root.chmod(0o700)
-            config,registry_file,carrier_file=self._sdk010_transaction1_registry(root,admission=False)
-            with (patch('ashlar_host.configured_local_runtime._runtime',return_value=[]),
-                  patch('ashlar_host.configured_local_runtime.InvocationFile.read',side_effect=[registry_file,carrier_file]),
-                  patch('ashlar_host.configured_local_runtime.open_configured_local_source')as source_open,
-                  patch('ashlar_host.configured_local_runtime.open_finite_spark')as spark_open):
-                with self.assertRaisesRegex(ValueError,'Configured local runtime refused'):
-                    run_configured_local_delta4_transaction1(config)
-            source_open.assert_not_called();spark_open.assert_not_called();self.assertFalse(config.output.exists())
-
-    def test_delta4_source_unwraps_sdk010_view_only_for_coordinator_planning(self):
-        base=object();view=SimpleNamespace(base=base)
-        sdk=SimpleNamespace(sdk058_admission=None,sdk010_admission=object())
-        self.assertIs(_delta4_source_configuration(sdk,SimpleNamespace(configuration=view)),base)
-        historical=SimpleNamespace(sdk058_admission=None,sdk010_admission=None)
-        original=object();self.assertIs(_delta4_source_configuration(historical,SimpleNamespace(configuration=original)),original)
-
-    def test_delta4_sdk0101_admitted_configuration_unwraps_for_transaction_plan(self):
-        from ashlar.typed_graph_source_config_sdk0101 import load_typed_graph_jsonl_configuration
-        from ashlar_host.configured_local_delta4_publication import plan_configured_local_delta4_transaction1
-        from ashlar.typed_graph_source_config_sdk0101 import GRAPH_CHECK_PIN
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory).resolve();root.chmod(0o700)
-            example=Path(__file__).resolve().parents[1]/'examples/end-to-end'
-            for name in ('typed-graph-source.jsonl','typed-graph-model.umf.json',
-                         'typed-graph-binding.json'):
-                (root/name).write_bytes((example/name).read_bytes())
-            config_value=json.loads((example/'configured-typed-graph-source.json').read_bytes())
-            config_value['producerRevision']=GRAPH_CHECK_PIN
-            config_path=root/'configured-typed-graph-source.json'
-            config_path.write_text(json.dumps(config_value,sort_keys=True,separators=(',',':'))+'\n')
-            base=load_typed_graph_jsonl_configuration(config_path)
-            view=SimpleNamespace(base=base)
-            sdk=SimpleNamespace(sdk058_admission=None,sdk010_admission=None,
-                                sdk0101_admission=object())
-            configuration=_delta4_source_configuration(sdk,SimpleNamespace(configuration=view))
-            self.assertIs(configuration,base)
-            plan=plan_configured_local_delta4_transaction1(
-                configuration,stream='g03-sdk0101-regression',
-                materialized_at_us='1793504419378646')
-            self.assertEqual(plan.batch_id,'typed-graph-1')
-            self.assertEqual(plan.request['batch_id'],'typed-graph-1')
+                self.assertFalse(config.output.exists())
+                journal=config.installation/'operations.sqlite';journal.touch(mode=0o600)
+                with closing(sqlite3.connect(journal))as original:
+                    original.execute('CREATE TABLE local_installation(id INTEGER PRIMARY KEY,original TEXT)')
+                    original.execute('INSERT INTO local_installation VALUES(1,?)',(json.dumps({'installation':'retired','targets':[],'installation_profile':profile}),))
+                    original.commit()
+                with self.assertRaisesRegex(ValueError,refusal):
+                    LocalDeltaTransport.require_existing_journal(journal,'retired',
+                        (DeltaTarget('local.trussgraph.manifest',config.installation,'uuid'),),installation_profile=profile)
+                page=root/'page.json';page.write_bytes(b'{}');jars=[root/'delta.jar',root/'storage.jar']
+                for jar in jars:jar.write_bytes(b'jar')
+                resume=root/'resume.json';resume.write_text(json.dumps({'connection_uri':'postgresql://invented','feed':'graph',
+                    'publication_directory':str(config.installation),'jars':[str(jar)for jar in jars],'request_digest':'a'*64,
+                    'source_page_path':str(page),'source_page_sha256':hashlib.sha256(page.read_bytes()).hexdigest(),
+                    'carrier_profile':'ashlar-delta/0.4-xxhash64'}))
+                errors=io.StringIO()
+                with patch('sys.argv',['ashlar','resume-truss-graph','--configuration',str(resume),'--output',str(root/'resumed.json')]), \
+                        redirect_stderr(errors),self.assertRaises(SystemExit):main()
+                self.assertRegex(errors.getvalue(),refusal)
 
     def test_delta4_transaction1_composition_closes_owners_if_spark_open_fails(self):
         with tempfile.TemporaryDirectory()as directory:

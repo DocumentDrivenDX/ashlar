@@ -18,6 +18,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added a tag-driven `release.yml` (build, fresh-venv smoke test, PyPI trusted publishing,
   GitHub Release).
 
+### Removed
+- The adapters for UMF SDK 0.5.8, 0.10.0 and 0.10.1: the Python options `sdk058_admission`,
+  `sdk010_admission` and `sdk0101_admission`, and the same versions of `umf_sdk_version` in
+  `publish_graph_pages`. Installations created with them (local installation profiles 0.2, 0.3
+  and 0.4) no longer open; Ashlar 0.1.0 was the last version that opens them.
+- The adapter for Weft 0.4.53.
+
 ### Fixed
 - `configured_local_runtime._require` accepted no message although its callers pass one.
 - Repaired test fixtures that had drifted from the code (delta4 metadata operation,

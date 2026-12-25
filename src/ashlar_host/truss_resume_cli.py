@@ -3,12 +3,13 @@
 import json
 import os
 import sqlite3
+import sys
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote
-from .delta_custody import DeltaTarget, LocalDeltaTransport, encoded
+from .delta_custody import DeltaTarget, LocalDeltaError, LocalDeltaTransport, encoded, refuse_retired_installation_profile
 from .driver import NativeDriver, PrivatePolicy
 from .evolution_producer import snapshot
 from .lifecycle import finish, owned_context
@@ -192,6 +193,11 @@ def run_selected_truss_command(configuration, output, operation, *, report_write
             or set(registry) - {'installation','targets','operation_capacity','installation_profile'}):
         raise ValueError('Original local installation registry required')
     installation_profile=registry.get('installation_profile')
+    try:
+        refuse_retired_installation_profile(installation_profile)
+    except LocalDeltaError as error:
+        print(error,file=sys.stderr)
+        raise
     carrier_profile=config['carrier_profile']
     if carrier_profile=='ashlar-delta/0.4-xxhash64':
         if type(installation_profile)is not dict or installation_profile.get('physical_profile')!=carrier_profile:
