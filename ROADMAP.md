@@ -6,7 +6,7 @@ Open work, not commitments. Support claims in the README match what CI tests.
 
 - Publish `umf-ashlar` to PyPI with trusted publishing (`release.yml`).
 - Move dependencies from exact GitHub-asset pins to ranges on released PyPI packages
-  (`umf-core`, `umf-access`, `umf-weft`, `umf-truss`), require Python 3.11 or later, and
+  (`umf-core`, `umf-access`, `umf-weft`, `umf-truss`), and
   add a stack-smoke job that installs those releases. Blocked on the upstream releases.
 - Delete the remaining adapters for superseded Truss, UMF and Weft versions
   (`*_sdk058*`, `*_sdk010*`, `*_sdk0101*`, `weft_053/056_distribution`, `truss052/053_*`).

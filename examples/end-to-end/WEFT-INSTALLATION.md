@@ -6,7 +6,7 @@ for Apple Silicon on the observed macOS 27.0.1 host. Other hosts require a separ
 qualified realization. Installation and compilation use local files and start no
 database or graph engine.
 
-Run from the Ashlar checkout with Python 3.9+ and fresh output directories:
+Run from the Ashlar checkout with Python 3.11+ and fresh output directories:
 
 ```sh
 python3 -m venv .venv-ashlar

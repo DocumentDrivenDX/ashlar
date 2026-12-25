@@ -213,7 +213,7 @@ The installed original-commerce evolution facade adds these owned boundaries:
 
 | Module | Responsibility / Owned Types | Public API | Allowed Dependencies | Forbidden Dependencies |
 | --- | --- | --- | --- | --- |
-| `src/ashlar/commerce_evolution.py` | Immutable finite source preparation and independent complete prefix-union oracle | Named preparation and oracle under CONTRACT-003 | Public core source/value APIs and Python3.9 standard library | Host/tools/SDK imports, runtime discovery, authority or replacement UMF semantics |
+| `src/ashlar/commerce_evolution.py` | Immutable finite source preparation and independent complete prefix-union oracle | Named preparation and oracle under CONTRACT-003 | Public core source/value APIs and Python3.11 standard library | Host/tools/SDK imports, runtime discovery, authority or replacement UMF semantics |
 | `src/ashlar_host/evolution_admission.py` | Bounded original/candidate/proof custody and exact public producer admission | EvolutionSourceSet source/transition admission, state_at and complete oracle; owned producer admission ports | Explicit config, public core preparation, packaged resources and configured public UMF producer | Checkout discovery, ambient Bun/Git, private UMF APIs, receipt flags as authority |
 | `src/ashlar_host/commerce_evolution.py` | Fresh/resume lifecycle, source-qualified publication and original recovery | publish_evolution_transaction, resume_evolution_transaction; publish_commerce_evolution/resume_commerce_evolution under CONTRACT-001 | Explicit config, owned admission/driver/journal/ACK/lifecycle ports and supplied ordinary sessions | Source/role/grant provisioning, credential discovery/escalation, new uncertain intent, tools/private native access |
 | `src/ashlar_host/evolution_plan.py` | Pure immutable original attempt envelope and journal custody | EvolutionAttemptPlan, EvolutionPlanJournal; compatibility exports through commerce_evolution | Standard library and mandatory independent plan-admission policy | Config/orchestration imports, native clients, source/ACK authority |
@@ -415,7 +415,7 @@ failed construction receives at most two further seconds for owned cleanup.
 The parent retains the unreaped leader until its one-shot process-group
 termination, then reaps it; default SIGCHLD handling and exclusive child ownership
 are required. No other component may reap the worker or mutate its signal policy.
-The portable core remains Python 3.9 compatible and has no OTel dependency.
+The portable core remains Python 3.11 compatible and has no OTel dependency.
 Diagnostics observe the owning workflow's outcome and preserve primary failures;
 their loss or export failure cannot authorize publication, ACK or result release.
 

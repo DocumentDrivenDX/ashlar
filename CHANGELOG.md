@@ -5,6 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+- `umf-ashlar` requires Python 3.11 or later.
 - Removed committed run output, receipts and qualification packets, process-only tests and
   the one-off release workflows. CI is `ci.yml` (lint, tests on Python 3.11 and 3.13, wheel
   build with quickstart) and a nightly slow/Spark job.
