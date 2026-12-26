@@ -272,7 +272,7 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
         try:
             import umf  # noqa: F401
         except ImportError:
-            self.skipTest('pinned UMF Core 0.10.6 optional runtime is not installed')
+            self.skipTest('pinned UMF Core 0.10.24 optional runtime is not installed')
         from ashlar_host.configured_local_delta4_publication import _valid_installation_profile_identity
         from ashlar_host.delta_custody import DeltaTarget, _retained_installation_profile
         class Conf:

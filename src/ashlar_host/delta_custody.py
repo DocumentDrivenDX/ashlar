@@ -106,7 +106,7 @@ def refuse_retired_installation_profile(profile):
 def _retained_installation_profile(profile, targets=None):
     """Validate and freeze a supported local installation profile.
 
-    The Rust Core 0.10.6 `/0.5` profile has a closed, version-specific identity and
+    The Rust Core 0.10.24 `/0.5` profile has a closed, version-specific identity and
     six carrier-role aliases. Its semantic schema/UMF checks remain owned by
     `verify_local_current_profile`; this transport gate binds its exact role
     aliases to the six registered native targets and retains the complete bytes.

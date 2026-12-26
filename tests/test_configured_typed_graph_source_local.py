@@ -67,9 +67,9 @@ class Tests(unittest.TestCase):
             lock=installation/'.finite-installation.lock';lock.write_bytes(b'');lock.chmod(0o600)
             registry=installation/'installation.json';registry.write_bytes(b'{}')
             output=root/'query';selection=replace(selection,output=output/'admission')
-            runtime=ConfiguredLocalRuntimeConfig(installation,output,root/'jars',root/'java',selection,'graph','1791547200000000',None,'graph',hashlib.sha256(b'{}').hexdigest())
+            runtime=ConfiguredLocalRuntimeConfig(installation,output,root/'jars',root/'java',selection,'graph','1791547200000000',None,'graph',hashlib.sha256(b'{}').hexdigest(),{'delta-spark_4.2_2.13-4.4.1.jar':'a'*64,'delta-storage-4.4.1.jar':'b'*64})
             query=ConfiguredLocalQueryConfig('SELECT COUNT(*) FROM A a',ConfiguredWeftCompileConfig(CountStarDistributionPaths(root/'index',root/'compiler'),1048576),PathCaptureConfig(1000,65536,1048576),PathDecodeConfig(65536))
-            with patch(PORT,side_effect=lambda chosen,model,request:inert_receipt(original,request)),patch('ashlar_host.configured_local_runtime._runtime',return_value=()),patch('ashlar_host.configured_local_runtime.open_finite_spark')as spark:
+            with patch(PORT,side_effect=lambda chosen,model,request:inert_receipt(original,request)),patch('ashlar_host.configured_local_runtime._runtime',return_value=()),patch('ashlar_host.configured_local_runtime.attest_runtime',return_value=('profile',{'python':'3.12'},[])),patch('ashlar_host.configured_local_runtime.open_finite_spark')as spark:
                 with self.assertRaisesRegex(ValueError,'Configured local runtime refused')as raised:query_configured_local(runtime,ordinal=1,query=query)
                 self.assertFalse(getattr(raised.exception,'cleanup_failed',False));spark.assert_not_called()
             reopened=PrivateFiniteLease(installation,create=False);reopened.close()

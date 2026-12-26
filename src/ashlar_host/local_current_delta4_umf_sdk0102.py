@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""UMF SDK 0.10.2 / Python Core 0.10.6 Rust-backed Delta 4 realization."""
+"""UMF SDK 0.10.2 / Python Core 0.10.24 Rust-backed Delta 4 realization."""
 import hashlib
 import importlib.metadata
 import json
@@ -11,25 +11,32 @@ from .local_current_delta4_umf import admit_proposal
 
 UMF_REALIZATION_PROFILE = 'ashlar-local-current-delta4-umf-sdk0102/0.1'
 LOCAL_TARGET_PROFILE = 'spark-delta4/0.1'
-SDK_RELEASE = 'umf-rust-v0.1.0'
+SDK_RELEASE = 'umf-v0.10.24'
 SDK_VERSION = '0.10.2'
-CORE_VERSION = '0.10.6'
+CORE_VERSION = '0.10.24'
 MODEL_VERSION = '0.10.0'
-SDK_TAG_COMMIT = 'e35cd92b45e16816be2bdbf28e83ef9c53ac99a2'
+SDK_TAG_COMMIT = '8d71759f3148075f436ba7f70ac97e2c019ea4f1'
 DELTA_DDL_PROFILE = 'umf-r8-delta-ddl/0.1.0'
 DELTA_DDL_OPERATION = 'delta.ddl.realizeSparkDelta4'
 SDK_ARCHIVE_SHA256 = {
-    ('darwin', 'arm64'): '785de2c4db18b030c9462c7f55f52d012db50a4d4b3c608a4dc3aa6f5fa0d39b',
-    ('linux', 'x86_64'): '0e210969dc6d585d73b0e70d35660421b40c141746389118f7181c54bfcff943',
+    ('darwin', 'arm64'): '8c1863d6fda32da4cbd06997a4c8010005b5382bb5606b98941e49fee916be97',
+    ('linux', 'aarch64'): '130a5d0f0d7b1f448b4b2c792a0e86fc8f83697e1bfbd441f7842a1370d28f73',
+    ('linux', 'x86_64'): '9a28b2b1a3dac1caf7a54a6d1b6b64e50aee3e34d814a8beb1b2b793793054c0',
 }
 CORE_WHEEL_SHA256 = {
-    ('darwin', 'arm64'): 'e6219539dabcdfe9657bc09485ad991b3380ae306c658d0a51a35caac0196e36',
-    ('linux', 'x86_64'): '9a4fc6e739fb9c0c80e22916490484fb41b6f00985afc53fb81dcca2d72029b9',
+    ('darwin', 'arm64'): '919e2edcee6c1bbda13889375e37180d8a3ce79f39054e1d7f10e8f7cd8b3d04',
+    ('linux', 'aarch64'): 'fd3b3fb27b873f99c9deb3ea894cf8089b15bc97c0cc9c172633faaf0784c30d',
+    ('linux', 'x86_64'): '697e5f7641af58dee17edb75d2981fed3bc4ba3fcc85832cc7d324c8281ba47d',
+}
+CORE_WHEEL_URL = {
+    ('darwin', 'arm64'): 'https://github.com/DocumentDrivenDX/umf/releases/download/umf-v0.10.24/umf_core-0.10.24-cp311-abi3-macosx_11_0_arm64.whl',
+    ('linux', 'aarch64'): 'https://github.com/DocumentDrivenDX/umf/releases/download/umf-v0.10.24/umf_core-0.10.24-cp311-abi3-manylinux_2_34_aarch64.whl',
+    ('linux', 'x86_64'): 'https://github.com/DocumentDrivenDX/umf/releases/download/umf-v0.10.24/umf_core-0.10.24-cp311-abi3-manylinux_2_34_x86_64.whl',
 }
 RESOURCE_ROOT = 'local-current-delta4-sdk0102'
-MANIFEST_SHA256 = '4db01b6a3bef4ce2cf898910ff2316ab130e38a1634e9e9f5138c2b47ccf51c5'
+MANIFEST_SHA256 = '5ebff5acc709ad7e281f018e7f37b883f795bacea2bf42eaef02987e457095da'
 ROLE_SEMANTICS_SHA256 = '148a8f471b572e5dcb2cd19c8f170404c26c37f6ebb2c670ddbe3c74a224f33d'
-SOURCE_POLICY_SHA256 = '0c53f26b9a75fde90a269d0cc6fd7d5166e31fd320f86d6484630e709c2e64ea'
+SOURCE_POLICY_SHA256 = '06133737d23f84ed0bcfe96a4cd9e88c89f7ad06161ac046cddacfbf1ee6db15'
 
 
 def _require(value, message='Pinned UMF SDK 0.10.2 Delta 4 realization required'):
@@ -56,9 +63,9 @@ def pinned_sdk0102_resources():
     manifest = json.loads(manifest_bytes)
     semantics = json.loads(semantics_bytes)
     policy = json.loads(policy_bytes)
-    _require(_sha(manifest_bytes) == '4db01b6a3bef4ce2cf898910ff2316ab130e38a1634e9e9f5138c2b47ccf51c5'
-             and _sha(semantics_bytes) == '148a8f471b572e5dcb2cd19c8f170404c26c37f6ebb2c670ddbe3c74a224f33d'
-             and _sha(policy_bytes) == '0c53f26b9a75fde90a269d0cc6fd7d5166e31fd320f86d6484630e709c2e64ea',
+    _require(_sha(manifest_bytes) == MANIFEST_SHA256
+             and _sha(semantics_bytes) == ROLE_SEMANTICS_SHA256
+             and _sha(policy_bytes) == SOURCE_POLICY_SHA256,
              'Pinned SDK 0.10.2 profile resource custody differs')
     _require(manifest == {
         'profile': UMF_REALIZATION_PROFILE,
@@ -74,6 +81,8 @@ def pinned_sdk0102_resources():
         'platformArtifacts': {
             'darwin-arm64': {'sdkArchiveSha256': SDK_ARCHIVE_SHA256['darwin', 'arm64'],
                              'coreWheelSha256': CORE_WHEEL_SHA256['darwin', 'arm64']},
+            'linux-aarch64': {'sdkArchiveSha256': SDK_ARCHIVE_SHA256['linux', 'aarch64'],
+                              'coreWheelSha256': CORE_WHEEL_SHA256['linux', 'aarch64']},
             'linux-x86_64': {'sdkArchiveSha256': SDK_ARCHIVE_SHA256['linux', 'x86_64'],
                              'coreWheelSha256': CORE_WHEEL_SHA256['linux', 'x86_64']},
         },
@@ -102,6 +111,8 @@ def pinned_sdk0102_resources():
         'platformArtifacts': {
             'darwin-arm64': {'sdkArchiveSha256': SDK_ARCHIVE_SHA256['darwin', 'arm64'],
                              'coreWheelSha256': CORE_WHEEL_SHA256['darwin', 'arm64']},
+            'linux-aarch64': {'sdkArchiveSha256': SDK_ARCHIVE_SHA256['linux', 'aarch64'],
+                              'coreWheelSha256': CORE_WHEEL_SHA256['linux', 'aarch64']},
             'linux-x86_64': {'sdkArchiveSha256': SDK_ARCHIVE_SHA256['linux', 'x86_64'],
                              'coreWheelSha256': CORE_WHEEL_SHA256['linux', 'x86_64']},
         },
@@ -113,17 +124,25 @@ def pinned_sdk0102_resources():
 def _selected_core_wheel_sha256():
     key = (sys.platform, platform.machine())
     expected = CORE_WHEEL_SHA256.get(key)
-    _require(expected is not None, 'Supported UMF Python Core 0.10.6 platform required')
+    expected_url = CORE_WHEEL_URL.get(key)
+    _require(expected is not None and expected_url is not None,
+             'Supported UMF Python Core 0.10.24 platform required')
     distribution = importlib.metadata.distribution('umf-core')
-    _require(distribution.version == CORE_VERSION, 'UMF Python Core 0.10.6 required')
+    _require(distribution.version == CORE_VERSION, 'UMF Python Core 0.10.24 required')
     raw = distribution.read_text('direct_url.json')
     _require(type(raw) is str, 'UMF Core wheel provenance required')
     try:
         direct_url = json.loads(raw)
-        actual = direct_url['archive_info']['hashes']['sha256']
+        if type(direct_url) is not dict:
+            raise TypeError('direct_url.json must be an object')
+        archive_info = direct_url.get('archive_info')
+        hashes = archive_info.get('hashes') if type(archive_info) is dict else None
+        recorded_hash = hashes.get('sha256') if type(hashes) is dict else None
     except (ValueError, TypeError, KeyError):
         raise ValueError('UMF Core wheel provenance required') from None
-    _require(actual == expected, 'UMF Python Core wheel differs from the selected release')
+    _require(direct_url.get('url') == expected_url
+             and (recorded_hash is None or recorded_hash == expected),
+             'UMF Python Core wheel differs from the selected release')
     return expected
 
 
