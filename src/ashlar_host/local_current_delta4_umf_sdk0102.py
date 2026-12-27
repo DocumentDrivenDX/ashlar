@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """UMF SDK 0.10.2 / Python Core 0.10.24 Rust-backed Delta 4 realization."""
+import base64
+import csv
 import hashlib
 import importlib.metadata
 import json
+import os
 import platform
+import stat
 import sys
 from importlib.resources import files
+from pathlib import Path
 
 from .local_current_delta4_umf import admit_proposal
 
@@ -33,6 +38,25 @@ CORE_WHEEL_URL = {
     ('linux', 'aarch64'): 'https://github.com/DocumentDrivenDX/umf/releases/download/umf-v0.10.24/umf_core-0.10.24-cp311-abi3-manylinux_2_34_aarch64.whl',
     ('linux', 'x86_64'): 'https://github.com/DocumentDrivenDX/umf/releases/download/umf-v0.10.24/umf_core-0.10.24-cp311-abi3-manylinux_2_34_x86_64.whl',
 }
+CORE_DIST_INFO = f'umf_core-{CORE_VERSION}.dist-info'
+CORE_WHEEL_RECORD_SHA256 = {
+    ('darwin', 'arm64'): '6aff413308bc72aaf0f1c8368823461a41af4cfd2353f55bd95e2a014e8b1947',
+    ('linux', 'aarch64'): '0f52035740787116cc938c535dc18172381d96883e57444427f76946bef70d42',
+    ('linux', 'x86_64'): '3bb121375304293025d31c7c9819355f7adce4a6db09e63e4a78361df48f590c',
+}
+CORE_WHEEL_RECORD_COUNT = 78
+_MAX_DIRECT_URL_BYTES = 16384
+_MAX_RECORD_BYTES = 1_048_576
+_MAX_INSTALLED_FILE_BYTES = 128 * 1024 * 1024
+_INSTALLER_DIST_INFO_FILES = frozenset({
+    f'{CORE_DIST_INFO}/RECORD',
+    f'{CORE_DIST_INFO}/INSTALLER',
+    f'{CORE_DIST_INFO}/REQUESTED',
+    f'{CORE_DIST_INFO}/direct_url.json',
+})
+_URLS_B64_CHARS = frozenset(
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+)
 RESOURCE_ROOT = 'local-current-delta4-sdk0102'
 MANIFEST_SHA256 = '5ebff5acc709ad7e281f018e7f37b883f795bacea2bf42eaef02987e457095da'
 ROLE_SEMANTICS_SHA256 = '148a8f471b572e5dcb2cd19c8f170404c26c37f6ebb2c670ddbe3c74a224f33d'
@@ -121,28 +145,194 @@ def pinned_sdk0102_resources():
     return manifest, semantics['roles']
 
 
+def _parse_json_object(raw):
+    def pairs(items):
+        out = {}
+        for key, value in items:
+            _require(key not in out, 'UMF Core wheel provenance required')
+            out[key] = value
+        return out
+    try:
+        parsed = json.loads(raw, object_pairs_hook=pairs)
+    except ValueError:
+        raise ValueError('UMF Core wheel provenance required') from None
+    _require(type(parsed) is dict, 'UMF Core wheel provenance required')
+    return parsed
+
+
+def _is_safe_relpath(rel):
+    return (type(rel) is str and bool(rel) and not rel.startswith('/')
+            and '\\' not in rel
+            and all(part not in ('', '.', '..') for part in rel.split('/')))
+
+
+def _is_bytecode_relpath(rel):
+    if not rel.startswith('umf/') or not rel.endswith(('.pyc', '.pyo')):
+        return False
+    parts = rel.split('/')
+    return (len(parts) >= 3 and parts[-2] == '__pycache__'
+            and parts.count('__pycache__') == 1)
+
+
+def _read_regular_file(path, maximum):
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        raise ValueError('UMF Python Core installation custody differs') from None
+    try:
+        _require(stat.S_ISREG(os.fstat(fd).st_mode),
+                 'UMF Python Core installation custody differs')
+        chunks = []
+        remaining = maximum + 1
+        while remaining:
+            block = os.read(fd, min(remaining, 65536))
+            if not block:
+                break
+            chunks.append(block)
+            remaining -= len(block)
+        raw = b''.join(chunks)
+        _require(len(raw) <= maximum, 'UMF Python Core installation custody differs')
+        return raw
+    finally:
+        os.close(fd)
+
+
+def _verify_installed_core_distribution_custody(distribution, expected_record_sha):
+    raw_record = distribution.read_text('RECORD')
+    _require(type(raw_record) is str
+             and 0 < len(raw_record.encode('utf-8')) <= _MAX_RECORD_BYTES,
+             'UMF Python Core installation custody differs')
+    rows = list(csv.reader(raw_record.splitlines()))
+    seen = set()
+    wheel_entries = []
+    for row in rows:
+        _require(len(row) == 3, 'UMF Python Core installation custody differs')
+        rel, digest, size_text = row
+        _require(_is_safe_relpath(rel) and rel not in seen,
+                 'UMF Python Core installation custody differs')
+        seen.add(rel)
+        if rel in _INSTALLER_DIST_INFO_FILES:
+            if rel == f'{CORE_DIST_INFO}/RECORD':
+                _require(digest == '' and size_text == '',
+                         'UMF Python Core installation custody differs')
+            continue
+        if _is_bytecode_relpath(rel):
+            continue
+        _require(rel.startswith(('umf/', CORE_DIST_INFO + '/')),
+                 'UMF Python Core installation custody differs')
+        alg, sep, b64 = digest.partition('=')
+        _require(alg == 'sha256' and sep == '=' and len(b64) == 43
+                 and all(ch in _URLS_B64_CHARS for ch in b64),
+                 'UMF Python Core installation custody differs')
+        _require(size_text.isascii() and size_text.isdecimal()
+                 and str(int(size_text)) == size_text
+                 and 0 <= int(size_text) <= _MAX_INSTALLED_FILE_BYTES,
+                 'UMF Python Core installation custody differs')
+        wheel_entries.append((rel, digest, size_text))
+    _require(len(wheel_entries) == CORE_WHEEL_RECORD_COUNT,
+             'UMF Python Core installation custody differs')
+    wheel_entries.sort()
+    canonical = '\n'.join(
+        f'{rel},{dig},{size}' for rel, dig, size in wheel_entries
+    ).encode('utf-8')
+    _require(_sha(canonical) == expected_record_sha,
+             'UMF Python Core installation custody differs')
+    expected_paths = {rel for rel, _, _ in wheel_entries}
+    root = Path(distribution.locate_file('')).resolve()
+    _require(root.is_dir(), 'UMF Python Core installation custody differs')
+    package_root = root / 'umf'
+    dist_info_root = root / CORE_DIST_INFO
+    _require(package_root.is_dir() and not package_root.is_symlink()
+             and dist_info_root.is_dir() and not dist_info_root.is_symlink(),
+             'UMF Python Core installation custody differs')
+    observed_paths = set()
+    for parent, dirs, names in os.walk(package_root, followlinks=False):
+        folder = Path(parent)
+        _require(not any((folder / name).is_symlink() for name in dirs + names),
+                 'UMF Python Core installation custody differs')
+        rel_dir = folder.relative_to(root).parts
+        if '__pycache__' in rel_dir:
+            _require(rel_dir[-1] == '__pycache__' and not dirs
+                     and all(name.endswith(('.pyc', '.pyo')) for name in names),
+                     'UMF Python Core installation custody differs')
+            continue
+        for name in names:
+            rel = (folder / name).relative_to(root).as_posix()
+            _require(rel in expected_paths, 'UMF Python Core installation custody differs')
+            observed_paths.add(rel)
+    for parent, dirs, names in os.walk(dist_info_root, followlinks=False):
+        folder = Path(parent)
+        _require(not any((folder / name).is_symlink() for name in dirs + names),
+                 'UMF Python Core installation custody differs')
+        for name in names:
+            rel = (folder / name).relative_to(root).as_posix()
+            if rel in _INSTALLER_DIST_INFO_FILES:
+                continue
+            _require(rel in expected_paths, 'UMF Python Core installation custody differs')
+            observed_paths.add(rel)
+    _require(observed_paths == expected_paths,
+             'UMF Python Core installation custody differs')
+    for rel, digest, size_text in wheel_entries:
+        cur = root
+        for part in rel.split('/'):
+            cur = cur / part
+            _require(not cur.is_symlink(), 'UMF Python Core installation custody differs')
+        raw = _read_regular_file(cur, _MAX_INSTALLED_FILE_BYTES)
+        actual_digest = ('sha256='
+                         + base64.urlsafe_b64encode(hashlib.sha256(raw).digest())
+                         .rstrip(b'=').decode('ascii'))
+        _require(len(raw) == int(size_text) and actual_digest == digest,
+                 'UMF Python Core installation custody differs')
+
+
 def _selected_core_wheel_sha256():
     key = (sys.platform, platform.machine())
     expected = CORE_WHEEL_SHA256.get(key)
     expected_url = CORE_WHEEL_URL.get(key)
-    _require(expected is not None and expected_url is not None,
+    expected_record_sha = CORE_WHEEL_RECORD_SHA256.get(key)
+    _require(expected is not None and expected_url is not None
+             and expected_record_sha is not None,
              'Supported UMF Python Core 0.10.24 platform required')
     distribution = importlib.metadata.distribution('umf-core')
     _require(distribution.version == CORE_VERSION, 'UMF Python Core 0.10.24 required')
     raw = distribution.read_text('direct_url.json')
-    _require(type(raw) is str, 'UMF Core wheel provenance required')
-    try:
-        direct_url = json.loads(raw)
-        if type(direct_url) is not dict:
-            raise TypeError('direct_url.json must be an object')
-        archive_info = direct_url.get('archive_info')
-        hashes = archive_info.get('hashes') if type(archive_info) is dict else None
-        recorded_hash = hashes.get('sha256') if type(hashes) is dict else None
-    except (ValueError, TypeError, KeyError):
-        raise ValueError('UMF Core wheel provenance required') from None
+    _require(type(raw) is str and 0 < len(raw.encode('utf-8')) <= _MAX_DIRECT_URL_BYTES,
+             'UMF Core wheel provenance required')
+    direct_url = _parse_json_object(raw)
     _require(direct_url.get('url') == expected_url
-             and (recorded_hash is None or recorded_hash == expected),
+             and 'dir_info' not in direct_url
+             and 'vcs_info' not in direct_url
+             and 'subdirectory' not in direct_url,
              'UMF Python Core wheel differs from the selected release')
+    _require('archive_info' in direct_url and type(direct_url['archive_info']) is dict,
+             'UMF Core wheel provenance required')
+    archive_info = direct_url['archive_info']
+    _require(set(archive_info).issubset({'hash', 'hashes'}),
+             'UMF Core wheel provenance required')
+    recorded_sha256 = None
+    if 'hashes' in archive_info:
+        hashes = archive_info['hashes']
+        _require(type(hashes) is dict and len(hashes) > 0
+                 and all(type(k) is str and bool(k) and type(v) is str and bool(v)
+                         for k, v in hashes.items()),
+                 'UMF Core wheel provenance required')
+        sha256_value = hashes.get('sha256')
+        _require(type(sha256_value) is str and sha256_value == expected,
+                 'UMF Python Core wheel differs from the selected release')
+        recorded_sha256 = sha256_value
+    if 'hash' in archive_info:
+        legacy_hash = archive_info['hash']
+        _require(type(legacy_hash) is str, 'UMF Core wheel provenance required')
+        algorithm, separator, digest = legacy_hash.partition('=')
+        _require(algorithm == 'sha256' and separator == '=' and digest == expected,
+                 'UMF Python Core wheel differs from the selected release')
+        if recorded_sha256 is not None:
+            _require(digest == recorded_sha256,
+                     'UMF Python Core wheel differs from the selected release')
+        recorded_sha256 = digest
+    if recorded_sha256 is None:
+        _verify_installed_core_distribution_custody(distribution, expected_record_sha)
     return expected
 
 
@@ -199,7 +389,6 @@ class LocalUmfDelta4Sdk0102Bridge:
 
 def realize_current_six_role_proposals(output):
     """Bind Rust-backed DDL proposals to all six exact `.4` carrier sources."""
-    from pathlib import Path
     from .managed_current_carriers import load_current_managed_carriers
     from .schema_rows import LOCAL_CURRENT_ROLE_TO_UMF
     output = Path(output)
