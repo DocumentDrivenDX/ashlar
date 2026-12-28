@@ -1,19 +1,23 @@
 {
-  "coreVersion": "0.10.6",
+  "coreVersion": "0.10.24",
   "modelVersion": "0.10.0",
   "platformArtifacts": {
     "darwin-arm64": {
-      "coreWheelSha256": "e6219539dabcdfe9657bc09485ad991b3380ae306c658d0a51a35caac0196e36",
-      "sdkArchiveSha256": "785de2c4db18b030c9462c7f55f52d012db50a4d4b3c608a4dc3aa6f5fa0d39b"
+      "coreWheelSha256": "919e2edcee6c1bbda13889375e37180d8a3ce79f39054e1d7f10e8f7cd8b3d04",
+      "sdkArchiveSha256": "8c1863d6fda32da4cbd06997a4c8010005b5382bb5606b98941e49fee916be97"
+    },
+    "linux-aarch64": {
+      "coreWheelSha256": "fd3b3fb27b873f99c9deb3ea894cf8089b15bc97c0cc9c172633faaf0784c30d",
+      "sdkArchiveSha256": "130a5d0f0d7b1f448b4b2c792a0e86fc8f83697e1bfbd441f7842a1370d28f73"
     },
     "linux-x86_64": {
-      "coreWheelSha256": "9a4fc6e739fb9c0c80e22916490484fb41b6f00985afc53fb81dcca2d72029b9",
-      "sdkArchiveSha256": "0e210969dc6d585d73b0e70d35660421b40c141746389118f7181c54bfcff943"
+      "coreWheelSha256": "697e5f7641af58dee17edb75d2981fed3bc4ba3fcc85832cc7d324c8281ba47d",
+      "sdkArchiveSha256": "9a28b2b1a3dac1caf7a54a6d1b6b64e50aee3e34d814a8beb1b2b793793054c0"
     }
   },
   "profile": "ashlar-local-current-delta4-sdk0102-source-policy/0.1",
   "qualification": "Rust-backed Python Core Delta DDL proposal only; no Spark execution or source/ACK authority.",
-  "sdkRelease": "umf-rust-v0.1.0",
+  "sdkRelease": "umf-v0.10.24",
   "sdkVersion": "0.10.2",
   "selectedSourceProfile": "ashlar-delta/0.4-xxhash64",
   "sourceRoles": [

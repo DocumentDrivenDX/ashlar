@@ -1178,7 +1178,7 @@ fresh report and leaves the source and its checkpoint untouched.
 
 ### Query a saved graph with DuckDB
 
-Install the optional dependency using Python 3.10 or newer:
+Install the optional dependency using Python 3.11 or newer:
 
 ```sh
 python3 -m pip install '.[duckdb]'

@@ -215,7 +215,7 @@ def create_local_current_xxhash64_tables(spark, output, tables, *, table_prefix=
 
 
 def create_local_current_xxhash64_sdk0102_tables(spark, output, tables, *, table_prefix='local.trussgraph'):
-    """Create the fresh six-role carrier through UMF Core 0.10.6's Rust adapter."""
+    """Create the fresh six-role carrier through UMF Core 0.10.24's Rust adapter."""
     return _create_local_current_xxhash64_tables(
         spark, output, tables, table_prefix=table_prefix, sdk_version='0.10.2')
 
@@ -269,7 +269,7 @@ def verify_local_current_profile(spark, profile, targets, carrier_profile):
                  and profile.get('umf_source_policy_sha256') == SOURCE_POLICY_SHA256
                  and profile.get('source_policy_revision') == 'ashlar-local-current-delta4-sdk0102-source-policy/0.1'
                  and profile.get('umf_selected_tag_commit') == SDK_TAG_COMMIT,
-                 'Exact UMF Core 0.10.6 Rust adapter release provenance required')
+                 'Exact UMF Core 0.10.24 Rust adapter release provenance required')
     else:
         _require(profile.get('umf_realization_manifest_sha256') == manifest_sha256
                  and profile.get('umf_bridge_sha256') == bridge_sha256

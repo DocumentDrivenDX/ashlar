@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 import json
+import os
+import py_compile
 import re
 import tempfile
 import unittest
 import uuid
-from types import SimpleNamespace
+from itertools import product
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from ashlar.apply import empty_state
@@ -272,7 +275,7 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
         try:
             import umf  # noqa: F401
         except ImportError:
-            self.skipTest('pinned UMF Core 0.10.6 optional runtime is not installed')
+            self.skipTest('pinned UMF Core 0.10.24 optional runtime is not installed')
         from ashlar_host.configured_local_delta4_publication import _valid_installation_profile_identity
         from ashlar_host.delta_custody import DeltaTarget, _retained_installation_profile
         class Conf:
@@ -362,6 +365,321 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
         driver.transport=SimpleNamespace(installation_profile={
             'physical_profile':'ashlar-delta/0.4-xxhash64'})
         with self.assertRaises(PermissionError):driver._selected_publication_profile()
+
+    def _fake_core_dist(self, direct_url_text, root=None, record_text=None, version=None):
+        from ashlar_host.local_current_delta4_umf_sdk0102 import CORE_VERSION, CORE_DIST_INFO
+        selected_version = CORE_VERSION if version is None else version
+        if root is None:
+            directory = tempfile.TemporaryDirectory()
+            self.addCleanup(directory.cleanup)
+            root = Path(directory.name)
+        dist_info = root / CORE_DIST_INFO
+        dist_info.mkdir(exist_ok=True)
+        for name, content in [('direct_url.json', direct_url_text), ('RECORD', record_text)]:
+            path = dist_info / name
+            if content is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_text(content, encoding='utf-8')
+
+        class FakeDist:
+            version = selected_version
+
+            def locate_file(self, rel):
+                return root / rel
+
+        return FakeDist()
+
+    def test_sdk0102_provenance_refuses_malformed_or_missing_archive_info(self):
+        from ashlar_host import local_current_delta4_umf_sdk0102 as mod
+        key = ('linux', 'x86_64')
+        expected_url = mod.CORE_WHEEL_URL[key]
+        expected_sha = mod.CORE_WHEEL_SHA256[key]
+        cases = (
+            None,
+            '[]',
+            '{"url": "' + expected_url + '"}',
+            json.dumps({'url': expected_url, 'archive_info': None}),
+            json.dumps({'url': expected_url, 'archive_info': []}),
+            json.dumps({'url': expected_url, 'archive_info': 'bad'}),
+            json.dumps({'url': expected_url, 'archive_info': 123}),
+            json.dumps({'url': expected_url, 'archive_info': {'extra': True}}),
+            ('{"url": "' + expected_url + '", "archive_info": {"hashes": {"sha256": "'
+             + '0' * 64 + '"}}, "archive_info": {}}'),
+            json.dumps({'url': expected_url, 'archive_info': {}, 'dir_info': {}}),
+            json.dumps({'url': expected_url, 'archive_info': {}, 'vcs_info': {}}),
+            json.dumps({'url': expected_url, 'archive_info': {'hashes': {'sha256': expected_sha}},
+                        'subdirectory': 'sub'}),
+        )
+        with patch.object(mod.sys, 'platform', 'linux'), \
+             patch.object(mod.platform, 'machine', return_value='x86_64'):
+            for idx, payload in enumerate(cases):
+                with self.subTest(case=idx):
+                    dist = self._fake_core_dist(payload)
+                    with patch.object(mod.importlib.metadata, 'distribution', return_value=dist):
+                        with self.assertRaises(ValueError):
+                            mod.selected_platform_artifacts()
+
+    def test_sdk0102_provenance_refuses_malformed_or_conflicting_hashes(self):
+        from ashlar_host import local_current_delta4_umf_sdk0102 as mod
+        key = ('linux', 'x86_64')
+        expected_url = mod.CORE_WHEEL_URL[key]
+        expected_sha = mod.CORE_WHEEL_SHA256[key]
+        wrong_sha = '0' * 64
+        cases = (
+            {'url': expected_url, 'archive_info': {'hashes': 'bad'}},
+            {'url': expected_url, 'archive_info': {'hashes': []}},
+            {'url': expected_url, 'archive_info': {'hashes': None}},
+            {'url': expected_url, 'archive_info': {'hashes': {}}},
+            {'url': expected_url, 'archive_info': {'hashes': {'md5': 'abc'}}},
+            {'url': expected_url, 'archive_info': {'hashes': {'sha256': None}}},
+            {'url': expected_url, 'archive_info': {'hashes': {'sha256': 123}}},
+            {'url': expected_url, 'archive_info': {'hashes': {'sha256': wrong_sha}}},
+            {'url': expected_url, 'archive_info': {'hashes': {'sha256': expected_sha, 'md5': ''}}},
+            {'url': expected_url, 'archive_info': {'hash': None}},
+            {'url': expected_url, 'archive_info': {'hash': 'not-a-hash'}},
+            {'url': expected_url, 'archive_info': {'hash': 'md5=' + expected_sha}},
+            {'url': expected_url, 'archive_info': {'hash': 'sha256=' + wrong_sha}},
+            {'url': expected_url, 'archive_info': {
+                'hashes': {'sha256': expected_sha},
+                'hash': 'sha256=' + wrong_sha,
+            }},
+            {'url': expected_url + '.tampered', 'archive_info': {'hashes': {'sha256': expected_sha}}},
+        )
+        with patch.object(mod.sys, 'platform', 'linux'), \
+             patch.object(mod.platform, 'machine', return_value='x86_64'):
+            for idx, payload in enumerate(cases):
+                with self.subTest(case=idx):
+                    dist = self._fake_core_dist(json.dumps(payload))
+                    with patch.object(mod.importlib.metadata, 'distribution', return_value=dist):
+                        with self.assertRaises(ValueError):
+                            mod.selected_platform_artifacts()
+
+    def test_sdk0102_provenance_accepts_matching_pip_archive_info(self):
+        from ashlar_host import local_current_delta4_umf_sdk0102 as mod
+        key = ('linux', 'x86_64')
+        expected_url = mod.CORE_WHEEL_URL[key]
+        expected_sha = mod.CORE_WHEEL_SHA256[key]
+        expected_sdk = mod.SDK_ARCHIVE_SHA256[key]
+        cases = (
+            {'url': expected_url, 'archive_info': {
+                'hashes': {'sha256': expected_sha},
+                'hash': 'sha256=' + expected_sha,
+            }},
+            {'url': expected_url, 'archive_info': {'hashes': {'sha256': expected_sha}}},
+            {'url': expected_url, 'archive_info': {'hash': 'sha256=' + expected_sha}},
+        )
+        with patch.object(mod.sys, 'platform', 'linux'), \
+             patch.object(mod.platform, 'machine', return_value='x86_64'):
+            for idx, payload in enumerate(cases):
+                with self.subTest(case=idx):
+                    dist = self._fake_core_dist(json.dumps(payload))
+                    with patch.object(mod.importlib.metadata, 'distribution', return_value=dist):
+                        self.assertEqual(
+                            mod.selected_platform_artifacts(),
+                            {'sdk_archive_sha256': expected_sdk, 'core_wheel_sha256': expected_sha},
+                        )
+
+    def test_sdk0102_provenance_uv_empty_archive_info_requires_installed_custody(self):
+        import base64
+        import hashlib
+        from ashlar_host import local_current_delta4_umf_sdk0102 as mod
+        key = ('linux', 'x86_64')
+        expected_url = mod.CORE_WHEEL_URL[key]
+        expected_sha = mod.CORE_WHEEL_SHA256[key]
+        expected_sdk = mod.SDK_ARCHIVE_SHA256[key]
+        direct_url = json.dumps({'url': expected_url, 'archive_info': {}})
+
+        def record_row(root, rel):
+            raw = (root / rel).read_bytes()
+            digest = ('sha256='
+                      + base64.urlsafe_b64encode(hashlib.sha256(raw).digest())
+                      .rstrip(b'=').decode('ascii'))
+            return (rel, digest, str(len(raw)))
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            pkg = root / 'umf'
+            dist_info = root / mod.CORE_DIST_INFO
+            pkg.mkdir()
+            dist_info.mkdir()
+            (pkg / '__init__.py').write_bytes(b'__version__ = "0.10.24"\n')
+            (dist_info / 'METADATA').write_bytes(b'Name: umf-core\nVersion: 0.10.24\n')
+            (dist_info / 'INSTALLER').write_bytes(b'uv\n')
+            (dist_info / 'direct_url.json').write_text(direct_url, encoding='utf-8')
+            wheel_entries = sorted([
+                record_row(root, 'umf/__init__.py'),
+                record_row(root, f'{mod.CORE_DIST_INFO}/METADATA'),
+            ])
+            canonical = '\n'.join(f'{r},{d},{s}' for r, d, s in wheel_entries).encode('utf-8')
+            pinned_record_sha = hashlib.sha256(canonical).hexdigest()
+            record_lines = [f'{r},{d},{s}' for r, d, s in wheel_entries] + [
+                f'{mod.CORE_DIST_INFO}/INSTALLER,,',
+                f'{mod.CORE_DIST_INFO}/direct_url.json,,',
+                f'{mod.CORE_DIST_INFO}/RECORD,,',
+            ]
+            record_text = '\n'.join(record_lines) + '\n'
+            (dist_info / 'RECORD').write_text(record_text, encoding='utf-8')
+
+            with patch.object(mod.sys, 'platform', 'linux'), \
+                 patch.object(mod.platform, 'machine', return_value='x86_64'), \
+                 patch.dict(mod.CORE_WHEEL_RECORD_SHA256, {key: pinned_record_sha}), \
+                 patch.object(mod, 'CORE_WHEEL_RECORD_COUNT', len(wheel_entries)):
+                dist = self._fake_core_dist(direct_url, root=root, record_text=record_text)
+                with patch.object(mod.importlib.metadata, 'distribution', return_value=dist):
+                    self.assertEqual(
+                        mod.selected_platform_artifacts(),
+                        {'sdk_archive_sha256': expected_sdk, 'core_wheel_sha256': expected_sha},
+                    )
+
+                pycache = pkg / '__pycache__'
+                pycache.mkdir()
+                pyc = Path(py_compile.compile(str(pkg / '__init__.py'), doraise=True))
+                pyc_record_text = record_text + f'{pyc.relative_to(root).as_posix()},,\n'
+                dist_pyc = self._fake_core_dist(direct_url, root=root, record_text=pyc_record_text)
+                with patch.object(mod.importlib.metadata, 'distribution', return_value=dist_pyc):
+                    self.assertEqual(
+                        mod.selected_platform_artifacts(),
+                        {'sdk_archive_sha256': expected_sdk, 'core_wheel_sha256': expected_sha},
+                    )
+                    pyc.write_bytes(pyc.read_bytes() + b'\0')
+                    with self.assertRaisesRegex(ValueError, 'installation custody differs'):
+                        mod.selected_platform_artifacts()
+                pyc.unlink()
+                pycache.rmdir()
+
+                dist_missing_record = self._fake_core_dist(direct_url, root=root, record_text=None)
+                with patch.object(mod.importlib.metadata, 'distribution', return_value=dist_missing_record):
+                    with self.assertRaises(ValueError):
+                        mod.selected_platform_artifacts()
+
+                self._fake_core_dist(direct_url, root=root, record_text=record_text)
+                original_init = (pkg / '__init__.py').read_bytes()
+                (pkg / '__init__.py').write_bytes(b'__version__ = "tampered"\n')
+                with patch.object(mod.importlib.metadata, 'distribution', return_value=dist):
+                    with self.assertRaises(ValueError):
+                        mod.selected_platform_artifacts()
+
+                tampered_entries = sorted([
+                    record_row(root, 'umf/__init__.py'),
+                    record_row(root, f'{mod.CORE_DIST_INFO}/METADATA'),
+                ])
+                tampered_record = '\n'.join(
+                    [f'{r},{d},{s}' for r, d, s in tampered_entries]
+                    + [f'{mod.CORE_DIST_INFO}/RECORD,,']
+                ) + '\n'
+                dist_rebuilt = self._fake_core_dist(direct_url, root=root, record_text=tampered_record)
+                with patch.object(mod.importlib.metadata, 'distribution', return_value=dist_rebuilt):
+                    with self.assertRaises(ValueError):
+                        mod.selected_platform_artifacts()
+                (pkg / '__init__.py').write_bytes(original_init)
+                self._fake_core_dist(direct_url, root=root, record_text=record_text)
+
+                rogue = pkg / 'rogue.py'
+                rogue.write_bytes(b'pass\n')
+                with patch.object(mod.importlib.metadata, 'distribution', return_value=dist):
+                    with self.assertRaises(ValueError):
+                        mod.selected_platform_artifacts()
+                rogue.unlink()
+
+                target = root / 'outside.py'
+                target.write_bytes(original_init)
+                (pkg / '__init__.py').unlink()
+                (pkg / '__init__.py').symlink_to(target)
+                with patch.object(mod.importlib.metadata, 'distribution', return_value=dist):
+                    with self.assertRaises(ValueError):
+                        mod.selected_platform_artifacts()
+
+    def test_sdk0102_provenance_refuses_nonempty_secondary_hash_and_oversized_url(self):
+        from ashlar_host import local_current_delta4_umf_sdk0102 as mod
+        key = ('linux', 'x86_64')
+        url = mod.CORE_WHEEL_URL[key]
+        sha = mod.CORE_WHEEL_SHA256[key]
+        payloads = [
+            json.dumps({'url': url, 'archive_info': {'hashes': {
+                'sha256': sha, 'sha512': 'malformed',
+            }}}),
+            json.dumps({'url': url, 'archive_info': {'hashes': {'sha256': sha}}})
+            + ' ' * mod._MAX_DIRECT_URL_BYTES,
+        ]
+        with patch.object(mod.sys, 'platform', 'linux'), \
+             patch.object(mod.platform, 'machine', return_value='x86_64'):
+            for payload in payloads:
+                with self.subTest(length=len(payload)):
+                    dist = self._fake_core_dist(payload)
+                    with patch.object(mod.importlib.metadata, 'distribution', return_value=dist):
+                        with self.assertRaises(ValueError):
+                            mod.selected_platform_artifacts()
+
+    def test_sdk0102_installed_custody_refuses_invalid_files_and_walk_errors(self):
+        import base64
+        import hashlib
+        from ashlar_host import local_current_delta4_umf_sdk0102 as mod
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            pkg = root / 'umf'
+            pkg.mkdir()
+            source = pkg / 'example.py'
+            raw = b'"""Synthetic module."""\nassert True\n'
+            source.write_bytes(raw)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(raw).digest()).rstrip(b'=').decode()
+            row = f'umf/example.py,sha256={digest},{len(raw)}'
+            record = row + f'\n{mod.CORE_DIST_INFO}/RECORD,,\n'
+            record_sha = hashlib.sha256(row.encode()).hexdigest()
+            dist = self._fake_core_dist('{}', root=root, record_text=record)
+            record_path = root / mod.CORE_DIST_INFO / 'RECORD'
+
+            def verify():
+                mod._verify_installed_core_distribution_custody(dist, record_sha)
+
+            with patch.object(mod, 'CORE_WHEEL_RECORD_COUNT', 1):
+                verify()
+                with patch.object(mod.sys, 'pycache_prefix', str(root / 'external-cache')):
+                    with self.assertRaisesRegex(ValueError, 'caches inside the installed package'):
+                        verify()
+                record_path.write_text(record + ' ' * mod._MAX_RECORD_BYTES)
+                with self.assertRaises(ValueError):
+                    verify()
+                record_path.write_text(record)
+                source.unlink()
+                with self.assertRaises(ValueError):
+                    verify()
+                source.write_bytes(raw)
+
+                def failed_walk(*args, onerror, **kwargs):
+                    onerror(PermissionError('unreadable directory'))
+
+                with patch.object(mod.os, 'walk', side_effect=failed_walk):
+                    with self.assertRaises(ValueError):
+                        verify()
+
+                for mode, optimization in product(py_compile.PycInvalidationMode, range(3)):
+                    with self.subTest(mode=mode, optimization=optimization):
+                        pyc = Path(py_compile.compile(str(source), doraise=True,
+                                                     optimize=optimization,
+                                                     invalidation_mode=mode))
+                        verify()
+                        original = pyc.read_bytes()
+                        for invalid_cache in (original[:8] + bytes(8) + original[16:],
+                                              original[:16], original[:16] + b'\0' * 8):
+                            pyc.write_bytes(invalid_cache)
+                            with self.assertRaisesRegex(ValueError, 'installation custody differs'):
+                                verify()
+                        pyc.write_bytes(original)
+                        rogue = pyc.with_name(pyc.name.replace('example.', 'rogue.'))
+                        pyc.rename(rogue)
+                        with self.assertRaises(ValueError):
+                            verify()
+                        rogue.rename(pyc)
+                        pyc.unlink()
+                        pyc.symlink_to(source)
+                        with self.assertRaises(ValueError):
+                            verify()
+                        pyc.unlink()
+                        os.mkfifo(pyc)
+                        with self.assertRaises(ValueError):
+                            verify()
+                        pyc.unlink()
 
 
 if __name__ == '__main__':
