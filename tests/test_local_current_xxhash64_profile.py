@@ -6,8 +6,9 @@ import re
 import tempfile
 import unittest
 import uuid
-from types import SimpleNamespace
+from itertools import product
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from ashlar.apply import empty_state
@@ -541,6 +542,9 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
                         mod.selected_platform_artifacts(),
                         {'sdk_archive_sha256': expected_sdk, 'core_wheel_sha256': expected_sha},
                     )
+                    pyc.write_bytes(pyc.read_bytes() + b'\0')
+                    with self.assertRaisesRegex(ValueError, 'installation custody differs'):
+                        mod.selected_platform_artifacts()
                 pyc.unlink()
                 pycache.rmdir()
 
@@ -612,11 +616,11 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
         import hashlib
         from ashlar_host import local_current_delta4_umf_sdk0102 as mod
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             pkg = root / 'umf'
             pkg.mkdir()
             source = pkg / 'example.py'
-            raw = b'value = 1\n'
+            raw = b'"""Synthetic module."""\nassert True\n'
             source.write_bytes(raw)
             digest = base64.urlsafe_b64encode(hashlib.sha256(raw).digest()).rstrip(b'=').decode()
             row = f'umf/example.py,sha256={digest},{len(raw)}'
@@ -630,6 +634,9 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
 
             with patch.object(mod, 'CORE_WHEEL_RECORD_COUNT', 1):
                 verify()
+                with patch.object(mod.sys, 'pycache_prefix', str(root / 'external-cache')):
+                    with self.assertRaisesRegex(ValueError, 'caches inside the installed package'):
+                        verify()
                 record_path.write_text(record + ' ' * mod._MAX_RECORD_BYTES)
                 with self.assertRaises(ValueError):
                     verify()
@@ -646,15 +653,18 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         verify()
 
-                for mode in py_compile.PycInvalidationMode:
-                    with self.subTest(mode=mode):
+                for mode, optimization in product(py_compile.PycInvalidationMode, range(3)):
+                    with self.subTest(mode=mode, optimization=optimization):
                         pyc = Path(py_compile.compile(str(source), doraise=True,
+                                                     optimize=optimization,
                                                      invalidation_mode=mode))
                         verify()
                         original = pyc.read_bytes()
-                        pyc.write_bytes(original[:8] + bytes(8) + original[16:])
-                        with self.assertRaises(ValueError):
-                            verify()
+                        for invalid_cache in (original[:8] + bytes(8) + original[16:],
+                                              original[:16], original[:16] + b'\0' * 8):
+                            pyc.write_bytes(invalid_cache)
+                            with self.assertRaisesRegex(ValueError, 'installation custody differs'):
+                                verify()
                         pyc.write_bytes(original)
                         rogue = pyc.with_name(pyc.name.replace('example.', 'rogue.'))
                         pyc.rename(rogue)

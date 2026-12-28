@@ -11,6 +11,7 @@ import platform
 import stat
 import struct
 import sys
+from importlib import _bootstrap_external
 from importlib.resources import files
 from pathlib import Path
 
@@ -214,31 +215,40 @@ def _distribution_root(distribution):
 
 
 def _verify_bytecode(path, verified_sources):
+    """Accept only a complete cache reproducible from the installed wheel source."""
     try:
         source = Path(importlib.util.source_from_cache(str(path.with_suffix('.pyc'))))
     except ValueError:
         raise ValueError('UMF Python Core installation custody differs') from None
-    cache_names = {
-        Path(importlib.util.cache_from_source(str(source), optimization=level)).name
-        for level in ('', '1', '2')
+    cache_optimizations = {
+        Path(importlib.util.cache_from_source(str(source), optimization=tag)).name: level
+        for level, tag in enumerate(('', '1', '2'))
     }
-    _require(source in verified_sources and path.with_suffix('.pyc').name in cache_names,
+    optimization = cache_optimizations.get(path.with_suffix('.pyc').name)
+    _require(source in verified_sources and optimization is not None,
              'UMF Python Core installation custody differs')
-    source_hash, metadata = verified_sources[source]
+    source_bytes, metadata = verified_sources[source]
     raw = _read_regular_file(path, _MAX_INSTALLED_FILE_BYTES)
     _require(len(raw) >= 16 and raw[:4] == importlib.util.MAGIC_NUMBER,
              'UMF Python Core installation custody differs')
     flags = struct.unpack_from('<I', raw, 4)[0]
+    _require(flags in (0, 1, 3), 'UMF Python Core installation custody differs')
+    # Recreate the cache with the running interpreter's writer and the canonical
+    # source filename. Only the RECORD-verified source reaches the compiler.
+    code = compile(source_bytes, str(source), 'exec', dont_inherit=True,
+                   optimize=optimization)
     if flags in (1, 3):
-        _require(raw[8:16] == source_hash,
-                 'UMF Python Core installation custody differs')
+        expected = _bootstrap_external._code_to_hash_pyc(
+            code, importlib.util.source_hash(source_bytes), checked=flags == 3)
     else:
-        _require(flags == 0 and struct.unpack_from('<II', raw, 8) == (
-            int(metadata.st_mtime) & 0xffffffff, metadata.st_size & 0xffffffff),
-            'UMF Python Core installation custody differs')
+        expected = _bootstrap_external._code_to_timestamp_pyc(
+            code, int(metadata.st_mtime), metadata.st_size)
+    _require(raw == expected, 'UMF Python Core installation custody differs')
 
 
 def _verify_installed_core_distribution_custody(distribution, expected_record_sha):
+    _require(sys.pycache_prefix is None,
+             'UMF Python Core custody requires caches inside the installed package')
     root = _distribution_root(distribution)
     raw_record = _read_regular_file(root / CORE_DIST_INFO / 'RECORD', _MAX_RECORD_BYTES)
     _require(raw_record, 'UMF Python Core installation custody differs')
@@ -326,7 +336,7 @@ def _verify_installed_core_distribution_custody(distribution, expected_record_sh
         _require(len(raw) == int(size_text) and actual_digest == digest,
                  'UMF Python Core installation custody differs')
         if rel.startswith('umf/') and cur.suffix == '.py':
-            verified_sources[cur] = (importlib.util.source_hash(raw), metadata)
+            verified_sources[cur] = (raw, metadata)
     for path in bytecode_paths:
         _verify_bytecode(path, verified_sources)
 
