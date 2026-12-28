@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 import json
+import os
+import py_compile
 import re
 import tempfile
 import unittest
@@ -364,22 +366,26 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
         with self.assertRaises(PermissionError):driver._selected_publication_profile()
 
     def _fake_core_dist(self, direct_url_text, root=None, record_text=None, version=None):
-        from ashlar_host.local_current_delta4_umf_sdk0102 import CORE_VERSION
+        from ashlar_host.local_current_delta4_umf_sdk0102 import CORE_VERSION, CORE_DIST_INFO
         selected_version = CORE_VERSION if version is None else version
+        if root is None:
+            directory = tempfile.TemporaryDirectory()
+            self.addCleanup(directory.cleanup)
+            root = Path(directory.name)
+        dist_info = root / CORE_DIST_INFO
+        dist_info.mkdir(exist_ok=True)
+        for name, content in [('direct_url.json', direct_url_text), ('RECORD', record_text)]:
+            path = dist_info / name
+            if content is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_text(content, encoding='utf-8')
 
         class FakeDist:
-            def __init__(self):
-                self.version = selected_version
-
-            def read_text(self, name):
-                if name == 'direct_url.json':
-                    return direct_url_text
-                if name == 'RECORD':
-                    return record_text
-                return None
+            version = selected_version
 
             def locate_file(self, rel):
-                return Path(root) / rel if root is not None else Path('/nonexistent') / rel
+                return root / rel
 
         return FakeDist()
 
@@ -527,9 +533,8 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
 
                 pycache = pkg / '__pycache__'
                 pycache.mkdir()
-                pyc = pycache / '__init__.cpython-311.pyc'
-                pyc.write_bytes(b'pyc')
-                pyc_record_text = record_text + f'umf/__pycache__/__init__.cpython-311.pyc,,\n'
+                pyc = Path(py_compile.compile(str(pkg / '__init__.py'), doraise=True))
+                pyc_record_text = record_text + f'{pyc.relative_to(root).as_posix()},,\n'
                 dist_pyc = self._fake_core_dist(direct_url, root=root, record_text=pyc_record_text)
                 with patch.object(mod.importlib.metadata, 'distribution', return_value=dist_pyc):
                     self.assertEqual(
@@ -544,6 +549,7 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         mod.selected_platform_artifacts()
 
+                self._fake_core_dist(direct_url, root=root, record_text=record_text)
                 original_init = (pkg / '__init__.py').read_bytes()
                 (pkg / '__init__.py').write_bytes(b'__version__ = "tampered"\n')
                 with patch.object(mod.importlib.metadata, 'distribution', return_value=dist):
@@ -563,6 +569,7 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         mod.selected_platform_artifacts()
                 (pkg / '__init__.py').write_bytes(original_init)
+                self._fake_core_dist(direct_url, root=root, record_text=record_text)
 
                 rogue = pkg / 'rogue.py'
                 rogue.write_bytes(b'pass\n')
@@ -578,6 +585,91 @@ class LocalCurrentXxhash64ProfileTests(unittest.TestCase):
                 with patch.object(mod.importlib.metadata, 'distribution', return_value=dist):
                     with self.assertRaises(ValueError):
                         mod.selected_platform_artifacts()
+
+    def test_sdk0102_provenance_refuses_nonempty_secondary_hash_and_oversized_url(self):
+        from ashlar_host import local_current_delta4_umf_sdk0102 as mod
+        key = ('linux', 'x86_64')
+        url = mod.CORE_WHEEL_URL[key]
+        sha = mod.CORE_WHEEL_SHA256[key]
+        payloads = [
+            json.dumps({'url': url, 'archive_info': {'hashes': {
+                'sha256': sha, 'sha512': 'malformed',
+            }}}),
+            json.dumps({'url': url, 'archive_info': {'hashes': {'sha256': sha}}})
+            + ' ' * mod._MAX_DIRECT_URL_BYTES,
+        ]
+        with patch.object(mod.sys, 'platform', 'linux'), \
+             patch.object(mod.platform, 'machine', return_value='x86_64'):
+            for payload in payloads:
+                with self.subTest(length=len(payload)):
+                    dist = self._fake_core_dist(payload)
+                    with patch.object(mod.importlib.metadata, 'distribution', return_value=dist):
+                        with self.assertRaises(ValueError):
+                            mod.selected_platform_artifacts()
+
+    def test_sdk0102_installed_custody_refuses_invalid_files_and_walk_errors(self):
+        import base64
+        import hashlib
+        from ashlar_host import local_current_delta4_umf_sdk0102 as mod
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pkg = root / 'umf'
+            pkg.mkdir()
+            source = pkg / 'example.py'
+            raw = b'value = 1\n'
+            source.write_bytes(raw)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(raw).digest()).rstrip(b'=').decode()
+            row = f'umf/example.py,sha256={digest},{len(raw)}'
+            record = row + f'\n{mod.CORE_DIST_INFO}/RECORD,,\n'
+            record_sha = hashlib.sha256(row.encode()).hexdigest()
+            dist = self._fake_core_dist('{}', root=root, record_text=record)
+            record_path = root / mod.CORE_DIST_INFO / 'RECORD'
+
+            def verify():
+                mod._verify_installed_core_distribution_custody(dist, record_sha)
+
+            with patch.object(mod, 'CORE_WHEEL_RECORD_COUNT', 1):
+                verify()
+                record_path.write_text(record + ' ' * mod._MAX_RECORD_BYTES)
+                with self.assertRaises(ValueError):
+                    verify()
+                record_path.write_text(record)
+                source.unlink()
+                with self.assertRaises(ValueError):
+                    verify()
+                source.write_bytes(raw)
+
+                def failed_walk(*args, onerror, **kwargs):
+                    onerror(PermissionError('unreadable directory'))
+
+                with patch.object(mod.os, 'walk', side_effect=failed_walk):
+                    with self.assertRaises(ValueError):
+                        verify()
+
+                for mode in py_compile.PycInvalidationMode:
+                    with self.subTest(mode=mode):
+                        pyc = Path(py_compile.compile(str(source), doraise=True,
+                                                     invalidation_mode=mode))
+                        verify()
+                        original = pyc.read_bytes()
+                        pyc.write_bytes(original[:8] + bytes(8) + original[16:])
+                        with self.assertRaises(ValueError):
+                            verify()
+                        pyc.write_bytes(original)
+                        rogue = pyc.with_name(pyc.name.replace('example.', 'rogue.'))
+                        pyc.rename(rogue)
+                        with self.assertRaises(ValueError):
+                            verify()
+                        rogue.rename(pyc)
+                        pyc.unlink()
+                        pyc.symlink_to(source)
+                        with self.assertRaises(ValueError):
+                            verify()
+                        pyc.unlink()
+                        os.mkfifo(pyc)
+                        with self.assertRaises(ValueError):
+                            verify()
+                        pyc.unlink()
 
 
 if __name__ == '__main__':
